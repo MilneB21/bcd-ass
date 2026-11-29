@@ -49,6 +49,50 @@ CREATE TABLE IF NOT EXISTS blockchain_events (
     )
 ) ENGINE = InnoDB;
 
+CREATE OR REPLACE SQL SECURITY INVOKER VIEW shipment_reconciliation AS
+SELECT shipment_id,
+       batch_id,
+       sender_id,
+       recipient_id,
+       planned_quantity_g,
+       dispatched_quantity_g,
+       received_quantity_g,
+       CAST(received_quantity_g AS SIGNED) - CAST(dispatched_quantity_g AS SIGNED) AS variance_g,
+       CASE
+           WHEN status = 'RECEIVED' AND received_quantity_g = dispatched_quantity_g
+           THEN received_quantity_g
+       END AS accepted_quantity_g,
+       expected_arrival_at,
+       status,
+       CASE WHEN status = 'DISPATCHED' AND expected_arrival_at < UTC_TIMESTAMP()
+            THEN 1 ELSE 0 END AS is_overdue
+FROM shipments;
+
+CREATE OR REPLACE SQL SECURITY INVOKER VIEW restaurant_batch_receipts AS
+SELECT s.batch_id,
+       b.product_name,
+       b.supplier_id,
+       supplier.name AS supplier_name,
+       s.shipment_id,
+       s.recipient_id AS restaurant_id,
+       restaurant.name AS restaurant_name,
+       s.status,
+       s.received_quantity_g,
+       s.accepted_quantity_g,
+       e.chain_id,
+       CONCAT('0x', LOWER(HEX(e.tx_hash))) AS tx_hash,
+       e.log_index
+FROM shipment_reconciliation AS s
+JOIN batches AS b ON b.batch_id = s.batch_id
+JOIN organisations AS supplier ON supplier.organisation_id = b.supplier_id
+JOIN organisations AS restaurant ON restaurant.organisation_id = s.recipient_id
+    AND restaurant.organisation_type = 'RESTAURANT'
+JOIN blockchain_events AS e ON e.shipment_id = s.shipment_id
+    AND e.batch_id = s.batch_id
+    AND e.event_type = 'ShipmentReceiptRecorded'
+    AND e.quantity_g = s.received_quantity_g
+WHERE s.status IN ('RECEIVED', 'DISPUTED');
+
 START TRANSACTION;
 
 INSERT INTO organisations (organisation_id, name, organisation_type) VALUES
