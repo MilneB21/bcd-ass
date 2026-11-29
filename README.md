@@ -10,6 +10,10 @@ Blockchain assignment for tracing a frozen chicken batch from a supplier through
 4. Run `sql/001_create_batch_drafts.sql` after the starter to create the batch draft table. In the MySQL client, run `SOURCE sql/001_create_batch_drafts.sql` from the repository directory.
 5. Run `SOURCE sql/002_add_batch_draft_hash.sql` once per database to add storage for the exact batch record bytes and SHA-256 digest. Existing draft rows are preserved.
 6. Run `SOURCE sql/003_add_batch_registration_receipt.sql` once per database before trying Hardhat registration. It adds fields for the confirmed receipt and supplier wallet.
+7. Run `SOURCE sql/004_create_batch_transfers.sql` to store verified dispatches by their contract-assigned transfer IDs.
+8. Run `SOURCE sql/005_add_transfer_receipts.sql` once per database before receiving a transfer.
+9. Run `SOURCE sql/006_create_batch_evidence.sql` before storing evidence files.
+10. Run `SOURCE sql/007_add_transfer_corrections.sql` once per database before listing or resolving transfers. It adds separate correction fields while preserving the original dispatch and disputed receipt.
 
 ## Read a draft from Node.js
 
@@ -35,6 +39,58 @@ In Member 1's `hardhat/` directory, start the node with `npm.cmd run node`. Keep
 From the backend repo directory, run `npm.cmd --prefix backend run register-draft -- CHK-2026-0003 "C:\path\to\hardhat\exports"`. This demo command uses the local Hardhat supplier to sign the transaction and checks the resulting receipt before updating the pending row. Expect the returned status to be `confirmed` with a batch ID and transaction hash.
 
 To verify an already-submitted transaction, use `npm.cmd --prefix backend run confirm-draft -- CHK-2026-0003 "C:\path\to\hardhat\exports" 0xTRANSACTION_HASH`. A matching retry returns the same saved result. Restarting a local Hardhat node clears its chain history, so use a fresh demo database for a new chain when you need to register the same lots again.
+
+## Dispatch a confirmed batch to the distribution centre
+
+Keep the Hardhat node that registered the batch running. From the backend repo directory run `npm.cmd --prefix backend run dispatch-draft -- CHK-2026-0003 "C:\path\to\hardhat\exports"`. The demo sends the draft's full quantity from its supplier to the distribution centre, with an arrival deadline 24 hours after Hardhat's pending block time.
+
+The command checks the successful `TransferCreated` receipt and saves the batch ID, transfer ID, sender and receiver wallets, quantity, deadline and transaction reference in `batch_transfers`. Expect `custodyStatus: "InTransit"`. To verify an already-submitted dispatch again, run `npm.cmd --prefix backend run confirm-transfer -- CHK-2026-0003 "C:\path\to\hardhat\exports" 0xDISPATCH_TX_HASH`. Reusing the same receipt keeps one MySQL row.
+
+## Receive a transfer
+
+Run `npm.cmd --prefix backend run receive-transfer -- CHK-2026-0003 "C:\path\to\hardhat\exports" TRANSFER_ID`, substituting the ID printed by dispatch. The command uses the saved destination wallet to sign the local delivery. It verifies the `ReceiptConfirmed` event and saves the reported and accepted quantities, receipt transaction reference, and `Received` status.
+
+To verify an existing delivery transaction again, run `npm.cmd --prefix backend run confirm-delivery -- CHK-2026-0003 "C:\path\to\hardhat\exports" TRANSFER_ID 0xDELIVERY_TX_HASH`. A matching retry returns the saved receipt without adding another transfer.
+
+Once the distribution centre has received the stock, dispatch 60 of the 100 cases to Restaurant A with `npm.cmd --prefix backend run dispatch-restaurant -- CHK-2026-0003 "C:\path\to\hardhat\exports" A 60`. Receive that delivery with `receive-transfer` using the new transfer ID. The remaining 40 cases at the distribution centre are available for the Restaurant B demo.
+
+## Report a receipt discrepancy
+
+Dispatch 40 cases to Restaurant B with `npm.cmd --prefix backend run dispatch-restaurant -- CHK-2026-0003 "C:\path\to\hardhat\exports" B 40`. Use the resulting transfer ID in `npm.cmd --prefix backend run dispute-transfer -- CHK-2026-0003 "C:\path\to\hardhat\exports" TRANSFER_ID 38`.
+
+The backend verifies the receiver's `ReceiptDisputed` event and saves its transaction reference. Expect 40 sent, 38 reported, a null accepted quantity, and `Disputed` status. Restaurant B has zero credited stock for this transfer until a correction is recorded on chain. Use `confirm-delivery` with the dispute transaction hash if you need to verify the same event again.
+
+## Trace a batch to its restaurant destinations
+
+Run `npm.cmd --prefix backend run trace-batch -- CHK-2026-0003 "C:\path\to\hardhat\exports"`. The trace uses Hardhat's `getBatchRecipients` for the restaurant list, so a restaurant appears as soon as a dispatch reaches the chain. It then attaches MySQL transfer records and receipt references for each address. An empty transfer list means the destination is on chain and its dispatch is still waiting to be verified into MySQL.
+
+## List transfers and check overdue deliveries
+
+Run `npm.cmd --prefix backend run list-transfers -- CHK-2026-0003 "C:\path\to\hardhat\exports"` for all saved transfers, including the supplier-to-distribution-centre leg. Each in-transit row uses Hardhat's `isOverdue` check. An overdue transfer stays in transit until a receipt is recorded.
+
+For a delayed-delivery demo, create and register a fresh lot, then pass `30` as the last argument to `dispatch-draft` to set a 30-second deadline. Keep the transfer open, wait past the deadline and mine a block on the local node with `evm_mine`. Run `list-transfers` again and check `isOverdue: true`.
+
+## Resolve a disputed receipt
+
+Run `npm.cmd --prefix backend run resolve-transfer -- CHK-2026-0003 "C:\path\to\hardhat\exports" TRANSFER_ID` for Restaurant B's disputed transfer. This local demo uses the sender to accept the receiver's reported quantity. Expect `Resolved`, 38 accepted and 2 written off. The dispatch, disputed receipt and correction remain separately identifiable by their transaction hashes. To retry verification without resubmitting, run `confirm-correction` with the same lot, exports path, transfer ID and the existing correction transaction hash.
+
+## Next.js handoff
+
+Use these modules from server-side routes in the team's Next.js app. Keep database credentials server-side. The CLI's unlocked-account signing is for the local demo. In the app, the wallet submits the transaction, then the route passes its hash to the relevant verification function.
+
+| Route purpose | Backend function |
+| --- | --- |
+| Read or create a batch draft | `readBatchDraft` or `createBatchDraft` |
+| Verify batch registration | `confirmBatchRegistration` |
+| List batch transfers and restaurant destinations | `readBatchTransfers` and `readBatchTrace` |
+| Verify dispatch, delivery, dispute or correction | `confirmTransfer`, `confirmDelivery` or `confirmCorrection` |
+| Store and verify evidence | `storeBatchEvidence` and `verifyBatchEvidence` |
+
+## Store and check batch evidence
+
+Run `npm.cmd --prefix backend run store-evidence -- CHK-2026-0003 "C:\path\to\sample.txt"`. The prototype saves the original bytes in MySQL off-chain, linked to the confirmed batch ID, and returns a SHA-256 `dataHash` that Member 4 can register on chain. It supports files under 16 MiB. Storing identical bytes for the same batch reuses the existing record.
+
+Run `npm.cmd --prefix backend run verify-evidence -- CHK-2026-0003 "C:\path\to\sample.txt" 0xDIGEST`, using the returned digest. Expect `matches: true` for the original and `matches: false` for a changed copy. This command compares file bytes with the saved digest. The on-chain evidence registration is a separate step through Member 4's contract.
 
 ## Shared demo data
 
