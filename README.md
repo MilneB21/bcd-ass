@@ -7,6 +7,7 @@ Blockchain assignment for tracing a frozen chicken batch from a supplier through
 1. Connect to a local MySQL 8.4 server with an account that can create a database and its tables.
 2. Open `bcd_mysql_starter.sql` in MySQL Workbench and execute the whole script. From the command line, open the MySQL client with `mysql -u YOUR_LOCAL_USER -p` and run `SOURCE bcd_mysql_starter.sql` from the repository directory.
 3. On a fresh database, the final query should return `SHP-001` and `SHP-002` with status `PLANNED` and `batch_registered = 0`. You can rerun the script without resetting the seeded records.
+4. Run `sql/001_create_batch_drafts.sql` after the starter to create the batch draft table. In the MySQL client, run `SOURCE sql/001_create_batch_drafts.sql` from the repository directory.
 
 ## Shared demo data
 
