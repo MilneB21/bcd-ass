@@ -30,8 +30,6 @@ if (!lotCode || !password) {
     let draft;
     if (command === "read") {
       draft = await readBatchDraft(database, lotCode);
-    } else if (command === "create") {
-      draft = await createBatchDraft(database, sampleChickenBatch(lotCode));
     } else if (command === "store-evidence" || command === "verify-evidence") {
       draft = await runEvidenceCommand(database);
     } else {
@@ -89,6 +87,12 @@ async function runChainCommand(database) {
   const contract = new Contract(deployment.contracts[contractName], abi, provider);
 
   try {
+    if (command === "create") {
+      if ((await provider.getNetwork()).chainId !== BigInt(deployment.chainId)) {
+        throw new Error("Hardhat is on a different chain ID from the deployment export.");
+      }
+      return await createBatchDraft(database, contract, sampleChickenBatch(lotCode));
+    }
     if (command === "list-transfers") {
       return await readBatchTransfers(database, provider, contract, deployment.chainId, lotCode);
     }
@@ -127,9 +131,13 @@ async function runChainCommand(database) {
       if (draft.submission_status !== "pending") {
         throw new Error("Only pending drafts can be registered.");
       }
+      const { productId, quantity, productionDate, expiryDate, unit } = draft.record;
+      const product = await contract.getProduct(productId);
+      if (product.unit !== unit) {
+        throw new Error("The draft's unit does not match the product registered on Hardhat.");
+      }
       const supplier = deployment.accounts.find((account) => account.role === "SUPPLIER");
       const signer = await provider.getSigner(supplier.address);
-      const { productId, quantity, productionDate, expiryDate } = draft.record;
       const tx = await contract.connect(signer).registerBatch(
         productId, lotCode, quantity, productionDate, expiryDate, draft.dataHash,
       );
@@ -239,7 +247,6 @@ function sampleChickenBatch(lotCode) {
     lotCode,
     productId: "1",
     quantity: "100",
-    unit: "case",
     productionDate: now - day,
     expiryDate: now + 14 * day,
   };

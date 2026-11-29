@@ -54,7 +54,14 @@ export async function confirmBatchRegistration(database, provider, registry, cha
     throw new Error("The receipt does not match this draft and BatchRegistry deployment.");
   }
 
-  const registered = await registry.getBatch(event.batchId, { blockTag: receipt.blockNumber });
+  const blockTag = receipt.blockNumber;
+  const [registered, product] = await Promise.all([
+    registry.getBatch(event.batchId, { blockTag }),
+    registry.getProduct(event.productId, { blockTag }),
+  ]);
+  if (product.unit !== draft.record.unit) {
+    throw new Error("The draft's unit does not match the product registered on Hardhat.");
+  }
   if (registered.productionDate !== BigInt(draft.record.productionDate)
       || registered.expiryDate !== BigInt(draft.record.expiryDate)) {
     throw new Error("The registered batch dates do not match the stored draft.");
