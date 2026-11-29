@@ -1,0 +1,60 @@
+import { createHash } from "node:crypto";
+
+const maxUnsignedBigInt = 18446744073709551615n;
+
+export async function readBatchDraft(database, lotCode) {
+  const [rows] = await database.execute(
+    `SELECT lot_code AS lotCode,
+            on_chain_batch_id AS onChainBatchId,
+            CAST(product_id AS CHAR) AS productId,
+            CAST(quantity AS CHAR) AS quantity,
+            unit,
+            submission_status AS submissionStatus
+     FROM batch_drafts
+     WHERE lot_code = ?`,
+    [lotCode],
+  );
+
+  return rows[0] ?? null;
+}
+
+export async function createBatchDraft(database, input) {
+  const { lotCode, productId, quantity, unit, productionDate, expiryDate } = input;
+
+  if (typeof lotCode !== "string" || !/^[A-Z0-9]+-[0-9]{4}-[0-9]{4}$/.test(lotCode) || lotCode.length > 64) {
+    throw new Error("Use a lot code like CHK-2026-0003.");
+  }
+
+  for (const [field, value] of Object.entries({ productId, quantity })) {
+    if (typeof value !== "string" || !/^[1-9][0-9]{0,19}$/.test(value) || BigInt(value) > maxUnsignedBigInt) {
+      throw new Error(`${field} must be a positive whole number in MySQL's unsigned BIGINT range.`);
+    }
+  }
+
+  if (typeof unit !== "string" || !unit.trim() || unit.length > 16) {
+    throw new Error("Provide a product unit of up to 16 characters.");
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  if (!Number.isSafeInteger(productionDate) || !Number.isSafeInteger(expiryDate)
+      || productionDate <= 0 || productionDate > now || expiryDate <= productionDate) {
+    throw new Error("Provide valid production and expiry dates as Unix seconds.");
+  }
+
+  const record = { lotCode, productId, quantity, unit, productionDate, expiryDate };
+  const recordBytes = Buffer.from(JSON.stringify(record), "utf8");
+  const hash = createHash("sha256").update(recordBytes).digest();
+
+  await database.execute(
+    `INSERT INTO batch_drafts (lot_code, product_id, quantity, unit, record_bytes, data_hash)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    [lotCode, productId, quantity, unit, recordBytes, hash],
+  );
+
+  return {
+    ...record,
+    onChainBatchId: null,
+    submissionStatus: "pending",
+    dataHash: `0x${hash.toString("hex")}`,
+  };
+}
