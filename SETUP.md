@@ -20,9 +20,7 @@ Time needed: about 30–45 minutes the first time.
 | **Node.js** | **22 LTS** | Hardhat, scripts, frontend | Yes |
 | npm | comes with Node 22 (v10+) | Installing packages | Yes |
 | [MetaMask](https://metamask.io/download/) | latest browser extension (Chrome, Edge or Firefox) | Signing transactions as each demo role | Yes, for the demo |
-| **Database: one of** ⚠️ *pending discussion* | | Off-chain database (Member 2's part) | Yes, for the full system |
-| ↳ [MySQL Community Server](https://dev.mysql.com/downloads/installer/) + MySQL Workbench | 8.4 LTS | Used by Member 2's current starter (`codex/mysql-starter`) | Option A |
-| ↳ [PostgreSQL](https://www.postgresql.org/download/windows/) + pgAdmin 4 | 16 or newer | Named in `SHARED_INTERFACE_SPEC.md` | Option B |
+| [MySQL Community Server](https://dev.mysql.com/downloads/mysql/8.4.html) | 8.4 LTS | Off-chain database | Yes, for the full system |
 | Internet connection | – | First `npm install` and the first compile, which downloads the Solidity compiler | First time only |
 
 > **Why Node 22 and not the newest Node?** The project uses Hardhat 2, which supports Node 22 and 24 LTS. Odd-numbered versions (23, 25) show an "unsupported" warning and can cause problems such as compiler download failures (`HH501`). Use Node 22 so everyone on the team has the same setup.
@@ -85,43 +83,12 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 1. Install the MetaMask extension from <https://metamask.io/download/> in Chrome, Edge or Firefox.
 2. Create a wallet. **Use it for this project only.** You'll import public Hardhat test accounts into it (section 6). Those accounts must never hold real funds.
 
-### 2.5 Database: MySQL or PostgreSQL ⚠️ *pending discussion*
+### 2.5 MySQL 8.4 LTS
 
-> **Pending discussion:** the group hasn't picked the database yet. Member 2's starter uses **MySQL 8.4**, but `SHARED_INTERFACE_SPEC.md` (§1, §9) says **PostgreSQL**, and the proposal allows either. Install **only the one the group agrees on**. Until then, use MySQL (Option A), because that's the only one with a ready starter script. This section and the spec will be updated once the group decides.
-
-#### Option A: MySQL 8.4 LTS
-
-1. Download **MySQL Installer for Windows** from <https://dev.mysql.com/downloads/installer/>.
-2. Choose **Custom** and install **MySQL Server 8.4** and **MySQL Workbench**.
-3. Keep port `3306` and set a root password you'll remember. You can also create a local user for the project.
-4. Load the starter database by following the **Local MySQL setup** steps in Member 2's `README.md` and `bcd_mysql_starter.sql` (repository branch `codex/mysql-starter`).
-
-```powershell
-mysql --version      # if not found, add "C:\Program Files\MySQL\MySQL Server 8.4\bin" to PATH
-```
-
-#### Option B: PostgreSQL 16 or newer
-
-1. Download the **EDB installer for Windows** from <https://www.postgresql.org/download/windows/>.
-2. Keep the default components: **PostgreSQL Server**, **pgAdmin 4** and **Command Line Tools**. You can skip Stack Builder.
-3. Keep port `5432` and set a password for the `postgres` user.
-4. Create the project database in pgAdmin (*Databases → Create → Database…*, name `bcd_traceability`) or from the command line:
-
-```powershell
-psql --version       # if not found, add "C:\Program Files\PostgreSQL\<version>\bin" to PATH
-psql -U postgres -c "CREATE DATABASE bcd_traceability;"
-```
-
-5. There is **no PostgreSQL starter script yet**. If the group picks PostgreSQL, Member 2 converts `bcd_mysql_starter.sql`. The MySQL-only parts it uses are:
-
-| MySQL (starter) | PostgreSQL equivalent |
-|---|---|
-| `ENUM('A','B')` column | `TEXT` + `CHECK (col IN ('A','B'))`, or `CREATE TYPE ... AS ENUM` |
-| `INT UNSIGNED` / `BIGINT UNSIGNED` | `INTEGER` / `BIGINT` (+ `CHECK (col >= 0)` if needed) |
-| `DATETIME` | `TIMESTAMP` (or `TIMESTAMPTZ`) |
-| `BINARY(32)` (tx hash) | `BYTEA` (+ `CHECK (length(tx_hash) = 32)`) |
-| `ON DUPLICATE KEY UPDATE ...` | `ON CONFLICT (...) DO UPDATE SET ...` or `DO NOTHING` |
-| `ENGINE = InnoDB`, column `COMMENT '...'` | remove; use `COMMENT ON COLUMN` if needed |
+1. Download the Windows MSI from the [MySQL Community Server 8.4 page](https://dev.mysql.com/downloads/mysql/8.4.html). MySQL Workbench is optional.
+2. Configure the local server on port `3306` and set a local MySQL password.
+3. Follow the database setup in [Member 2's README](https://github.com/MilneB21/bcd-ass/blob/codex/mysql-starter/README.md#local-mysql-setup) to create `bcd_traceability` and run its migrations in order.
+4. Start and seed Hardhat before creating a demo draft. The backend uses `BatchRegistry.getProduct` to look up the product unit. Set up the backend and contracts from PR #1 and PR #2 until both are merged.
 
 ---
 
@@ -263,9 +230,11 @@ The frontend and API are Next.js projects that sit next to `hardhat/` in a `fron
 cd frontend
 npm ci
 copy ..\hardhat\exports\frontend.env .env.local   # contract addresses
-# add the database connection settings to .env.local (MySQL or PostgreSQL, pending discussion; see Member 2's README)
+# add your server-side MySQL 8.4 connection settings to .env.local
 npm run dev                                       # http://localhost:3000
 ```
+
+See the [Member 2 handoff](https://github.com/MilneB21/bcd-ass/blob/codex/mysql-starter/README.md#member-2-handoff) for the backend functions and the prompt each member can pass to their agent.
 
 When a `frontend/` folder exists, `npm run export` in `hardhat/` also copies the contract ABIs into `frontend/src/abi/` automatically.
 
@@ -285,8 +254,8 @@ When a `frontend/` folder exists, `npm run export` in `hardhat/` also copies the
 | Frontend shows old contract data | Run `npm run export` again and restart `npm run dev` |
 | `npm ci` very slow or `EPERM` errors | Move the project out of OneDrive or other synced folders, and close VS Code windows that lock `node_modules` |
 | MetaMask shows 0 ETH on imported accounts | Make sure **Hardhat Local** (chain 31337) is the selected network and `npm run node` is running |
-| `mysql` / `psql` not recognised | Add the server's `bin` folder to PATH (see section 2.5) and reopen the terminal |
-| Can't connect to the database | Check the service is running: `services.msc` → *MySQL84* or *postgresql-x64-<version>* → Start. Check the port (`3306` MySQL, `5432` PostgreSQL). |
+| `mysql` not recognised | Add the MySQL Server `bin` folder to PATH and reopen the terminal. |
+| Can't connect to the database | Check that the `MySQL84` service is running and listening on port `3306`. |
 
 ---
 
@@ -299,4 +268,4 @@ When a `frontend/` folder exists, `npm run export` in `hardhat/` also copies the
 - [ ] `npm run test` shows **40 passing**
 - [ ] `npm run node` + `npm run setup:local` run without errors
 - [ ] MetaMask has the **Hardhat Local** network (31337) and accounts #0–#7 imported
-- [ ] The agreed database is running (⚠️ *pending discussion*): MySQL 8.4 with Member 2's starter script, **or** PostgreSQL 16+ with the `bcd_traceability` database
+- [ ] MySQL 8.4 is running and the Member 2 migrations have been applied to `bcd_traceability`.

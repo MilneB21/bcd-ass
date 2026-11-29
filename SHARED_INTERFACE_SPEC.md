@@ -1,6 +1,6 @@
 # Group 7 – Shared Interface Spec
 
-> **Status:** Decisions in §9 settled by Member 1, following the approved proposal. Everything here is implemented in `hardhat/contracts/` and covered by the tests (40 passing).
+> **Status:** Member 1 validates the core contracts in `hardhat/contracts/` with the Hardhat test suite. Member 2's backend uses MySQL 8.4. The shared Next.js integration is a separate milestone.
 > If the group changes something, Member 1 updates the contracts and this file together.
 
 Project: Blockchain-Based Food Ingredient Supply Chain Traceability System (McDonald's case study, academic prototype).
@@ -16,7 +16,7 @@ Project: Blockchain-Based Food Ingredient Supply Chain Traceability System (McDo
 | 3 – Frontend/wallet | MetaMask, role-based pages, batch/dispatch/receipt forms | Roles, accounts, contract functions, errors (§2, §7) |
 | 4 – Evidence/withdrawals | `EvidenceRegistry`, `WithdrawalManager`, testing, final docs | Roles, `AccessControlled` base, batch status, recipient query (§8) |
 
-**Database:** PostgreSQL or MySQL, ⚠️ *pending discussion* (the proposal allows either; Member 2's starter uses MySQL 8.4).
+**Database:** MySQL 8.4. The backend setup and integration guide are in [Member 2's README](https://github.com/MilneB21/bcd-ass/blob/codex/mysql-starter/README.md#member-2-handoff).
 
 ---
 
@@ -51,7 +51,7 @@ The full addresses are written to `hardhat/exports/deployment.json` by `npm run 
 
 ## 4. Units, numbers and time
 
-- **Quantities are whole numbers** (`uint256`) in the product's unit (`case` or `kg`). There are no decimals on chain.
+- **Quantities are whole numbers** (`uint256`) in the product's unit (`case` or `kg`). The backend reads the unit with `BatchRegistry.getProduct(productId)` before hashing a draft and checks it when confirming registration. The API uses decimal strings for IDs and quantities.
 - **Times are Unix seconds** (`uint64`). The UI converts them to local dates.
 - `expectedBy` is the agreed delivery deadline. The demo suggests now + 2 minutes for the "delayed" scenario and now + 1 day otherwise.
 
@@ -84,15 +84,15 @@ The full addresses are written to `hardhat/exports/deployment.json` by `npm run 
 **Write flow (so failed or rejected transactions never appear as confirmed):**
 1. Frontend → API: save the record with `status = 'pending'` and get its SHA-256 `dataHash` back.
 2. Frontend → MetaMask: send the contract call with that hash.
-3. Wait for the receipt. On success, read the new id from the event log, then call the API to set `status = 'confirmed'` and save `batchId`/`transferId`, `txHash` and `blockNumber`.
-4. If the user rejects the transaction or it reverts, call the API to set `status = 'failed'` (or delete the row). The UI only lists `confirmed` rows as real.
+3. Wait for the receipt. Send its hash to the backend, which checks the chain, successful receipt, contract event, and draft fields before saving the confirmed ID and transaction reference.
+4. A rejected wallet request or reverted transaction leaves the draft unconfirmed. The UI only shows verified records as confirmed.
 
-### Suggested tables (Member 2 to finalise)
-`organisations(wallet, name, location, role)` · `products(product_id, name, unit)` ·
-`batches(batch_id, lot_code, product_id, supplier_wallet, quantity, production_date, expiry_date, data_hash, details_json, status, tx_hash, block_number)` ·
-`transfers(transfer_id, batch_id, from_wallet, to_wallet, transporter_wallet, shipment_stage, quantity_sent, quantity_reported, quantity_accepted, expected_by, doc_hash, status, tx_hash)` ·
-`custody_events(batch_id, idx, event_type, ref_id, actor, counterparty, quantity, ts, data_hash, prev_hash, event_hash, tx_hash)` ·
-`documents(id, batch_id, file_path, sha256, uploaded_by)`
+### Member 2 backend tables
+
+- `batch_drafts` holds lot codes, draft bytes and hashes, units, contract-assigned batch IDs, and verified registration references.
+- `batch_transfers` holds contract-assigned transfer IDs, wallet addresses, quantities, deadlines, and separate dispatch, receipt, and correction references.
+- `batch_evidence` holds the original file bytes and SHA-256 digest, linked to a confirmed batch ID. Member 4 registers the digest in the evidence contract.
+- The chain retains the full custody event history. The backend verifies the dispatch, receipt, dispute, and correction events described in the handoff.
 
 ---
 
@@ -168,7 +168,7 @@ try {
 
 ## 9. Decisions (based on the proposal)
 
-- [ ] **Database: PostgreSQL or MySQL ⚠️ pending discussion.** The proposal allows either. This spec first chose PostgreSQL; Member 2's starter (`codex/mysql-starter`) uses MySQL 8.4. See `SETUP.md` §2.5.
+- [x] **Database: MySQL 8.4.** Run the scripts on Member 2's branch in README order. See `SETUP.md` §2.5.
 - [x] **Lot code format `CHK-2026-0001`.** The proposal only requires a unique batch ID.
 - [x] **Routes: supplier → DC → restaurant only**, as in the proposal. DC-to-DC transfers removed. Restaurant-to-restaurant borrowing (Evidence E4) stays a future extension.
 - [x] **Disputes: the sender acknowledges the receiver's count, or a quality officer settles on another figure; the shortfall is written off.** The sender can't overrule the receiver's count. The proposal only says the quantity is excluded "until a correction is recorded".
