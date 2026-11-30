@@ -1,0 +1,137 @@
+import { useEffect, useRef, useState } from "react";
+import { BrowserProvider, Contract, isHexString, ZeroAddress, ZeroHash, isAddress } from "ethers";
+import access from "../abi/accessRegistry.json";
+import registry from "../abi/batchRegistry.json";
+import custody from "../abi/custodyLedger.json";
+import deployment from "../abi/deployment.json";
+import { readTrace, TraceResults } from "./chain-trace";
+
+const addresses = {
+  access:process.env.NEXT_PUBLIC_ACCESS_REGISTRY_ADDRESS || deployment.contracts.AccessRegistry,
+  batch:process.env.NEXT_PUBLIC_BATCH_REGISTRY_ADDRESS || deployment.contracts.BatchRegistry,
+  ledger:process.env.NEXT_PUBLIC_CUSTODY_LEDGER_ADDRESS || deployment.contracts.CustodyLedger,
+};
+const time = date => Math.floor(new Date(date).getTime()/1000);
+
+export default function Wallet() {
+  const [session,setSession] = useState(null);
+  const [message,setMessage] = useState("");
+  const [result,setResult] = useState(null);
+  const [hash,setHash] = useState("");
+  const [busy,setBusy] = useState(false);
+  const [task,setTask] = useState("Trace batch");
+  const version = useRef(0);
+  useEffect(()=>{
+    const wallet = window.ethereum;
+    function reset() {
+      version.current++;
+      setSession(null); setResult(null); setHash(""); setBusy(false); setTask("Trace batch");
+      setMessage("Wallet context changed. Connect to read the current account.");
+    }
+    wallet?.on?.("accountsChanged",reset); wallet?.on?.("chainChanged",reset);
+    return ()=>{version.current++; wallet?.removeListener?.("accountsChanged",reset); wallet?.removeListener?.("chainChanged",reset);};
+  },[]);
+  async function connect() {
+    setMessage(""); setBusy(true);
+    let token = version.current;
+    try {
+      if (!window.ethereum) throw new Error("Open this page in a browser with the MetaMask extension.");
+      await window.ethereum.request({method:"eth_requestAccounts"});
+      token = version.current;
+      const provider = new BrowserProvider(window.ethereum);
+      if ((await provider.getNetwork()).chainId !== 31337n) throw new Error("Select Hardhat Local in MetaMask. RPC 127.0.0.1:8545, chain ID 31337.");
+      if ((await provider.getCode(addresses.access)) === "0x") throw new Error("Deploy Member 1’s contracts locally and check the exported addresses.");
+      const signer = await provider.getSigner();
+      const address = await signer.getAddress();
+      const roles = new Contract(addresses.access,access.abi,provider);
+      const [org,active] = await Promise.all([roles.getOrganisation(address),roles.isActive(address)]);
+      const role = active ? Object.keys(deployment.roles).find(r=>deployment.roles[r]===org.role) : "VIEWER";
+      if (version.current === token) setSession({address,role,org:org.name, batch:new Contract(addresses.batch,registry.abi,signer),ledger:new Contract(addresses.ledger,custody.abi,signer)});
+    } catch(e) { if (version.current === token) setMessage(e.shortMessage || e.message); }
+    finally { if (version.current === token) setBusy(false); }
+  }
+  async function run(e) {
+    e.preventDefault();
+    const f=Object.fromEntries(new FormData(e.currentTarget));
+    const token=version.current;
+    const current=()=>token===version.current;
+    setBusy(true); setHash(""); setResult(null); setMessage("");
+    try {
+      if (task==="Trace batch") {
+        const trace = await readTrace(session.batch, session.ledger, f.lot.trim().toUpperCase());
+        if (current()) setResult(trace);
+        return;
+      }
+      if ((task === "Register batch" || f.digest) && !isHexString(f.digest?.trim(), 32)) throw new Error("Enter the SHA-256 digest supplied with the off-chain record (0x and 64 hex digits).");
+      setMessage("Waiting for your wallet signature…");
+      let tx;
+      if(task==="Register batch") tx=await session.batch.registerBatch(f.product,f.lot.trim().toUpperCase(),f.qty,time(f.produced),time(f.expires),f.digest.trim());
+      if(task==="Dispatch") {
+        if(!isAddress(f.to)) throw new Error("Enter the recipient wallet address.");
+        const transporter = f.transporter.trim() || ZeroAddress;
+        if (!isAddress(transporter)) throw new Error("Enter a valid transporter wallet address.");
+        tx = await session.ledger.createTransfer(f.id, f.to.trim(), f.qty, time(f.deadline), f.digest.trim() || ZeroHash, transporter);
+      }
+      if(task==="Receive") {
+        const transfer=await session.ledger.getTransfer(f.id);
+        const counted=BigInt(f.qty);
+        if(counted>transfer.quantitySent) throw new Error("Received count exceeds the dispatch quantity.");
+        if(counted<transfer.quantitySent && !f.reason.trim()) throw new Error("Explain the quantity difference.");
+        tx=counted===transfer.quantitySent ? await session.ledger.confirmReceipt(f.id) : await session.ledger.disputeReceipt(f.id,counted,f.reason.trim());
+      }
+      if (task === "Update shipment") {
+        tx = await session.ledger.updateShipmentStatus(f.id, f.stage, f.note.trim());
+      }
+      if (task === "Resolve dispute") {
+        const transfer = await session.ledger.getTransfer(f.id);
+        const quantity = f.accepted ? BigInt(f.accepted) : transfer.quantityReported;
+        const reason = f.reason.trim();
+        if (!reason) throw new Error("Enter the reason for the correction.");
+        if (quantity > transfer.quantitySent) throw new Error("Accepted quantity exceeds the dispatch quantity.");
+        tx = await session.ledger.recordCorrection(f.id, quantity, reason);
+      }
+      if(current()){setHash(tx.hash);setMessage("Submitted · waiting for a block…");}
+      const receipt=await tx.wait();
+      if(!receipt || receipt.status!==1) throw new Error("Transaction was not confirmed.");
+      const iface=task==="Register batch"?session.batch.interface:session.ledger.interface;
+      const logs=receipt.logs.map(log=>{try{return iface.parseLog(log);}catch{return null;}});
+      const registered=logs.find(log=>log?.name==="BatchRegistered");
+      const transfer=logs.find(log=>log?.name==="TransferCreated");
+      const info=registered?" · Batch ID "+registered.args.batchId:transfer?" · Transfer ID "+transfer.args.transferId:"";
+      if(current()) setMessage("Confirmed in block "+receipt.blockNumber+info+". Database sync is not connected.");
+    } catch(err) { if(current()) setMessage(err.code==="ACTION_REJECTED"?"Wallet request declined.":err.shortMessage || err.message); }
+    finally { if(current()) setBusy(false); }
+  }
+  const actions=["Trace batch"];
+  if(session?.role==="SUPPLIER") actions.push("Register batch","Dispatch");
+  if(session?.role==="DISTRIBUTION_CENTRE") actions.push("Dispatch","Receive");
+  if(session?.role==="RESTAURANT") actions.push("Receive");
+  if (["SUPPLIER", "DISTRIBUTION_CENTRE", "QUALITY_OFFICER"].includes(session?.role)) actions.push("Resolve dispute");
+  if (session?.role === "TRANSPORTER") actions.push("Update shipment");
+  return <section className="panel wallet"><h2>Local blockchain</h2><p>Connect MetaMask to Hardhat on chain 31337. Use the contracts from the same Hardhat deployment as your teammates. For batch registration, use the digest supplied with your batch draft. MySQL sync requires the team API.</p>
+    {!session ? <button onClick={connect} disabled={busy}>{busy?"Connecting…":"Connect MetaMask"}</button> : <>
+      <div className="wallet-id"><strong>{session.org || "Reader"} · {session.role}</strong><code>{session.address}</code></div>
+      <label>Action<select disabled={busy} value={task} onChange={e=>{setTask(e.target.value);setResult(null);setHash("");setMessage("");}}>{actions.map(a=><option key={a}>{a}</option>)}</select></label>
+      <form key={task} onSubmit={run}><fieldset disabled={busy}>
+        {["Register batch","Trace batch"].includes(task) && <label>Lot code<input name="lot" required defaultValue={task==="Trace batch"?"CHK-2026-0003":""}/></label>}
+        {task==="Register batch" && <><label>Product<select name="product"><option value="1">Chicken fillet · case</option><option value="2">Beef patty · case</option><option value="3">Lettuce · kg</option><option value="4">Cheese slice · case</option></select></label><div className="row"><label>Production date<input type="date" name="produced" required/></label><label>Expiry date<input name="expires" type="date" required/></label></div></>}
+        {task==="Dispatch" && <><label>Batch ID<input name="id" type="number" min="1" required/></label><label>Recipient wallet<input name="to" required/></label><label>Transporter wallet (optional)<input name="transporter"/></label><label>Expected delivery<input type="datetime-local" name="deadline" required/></label></>}
+        {["Receive", "Update shipment", "Resolve dispute"].includes(task) && <label>Transfer ID<input name="id" type="number" min="1" required/></label>}
+        {["Register batch", "Dispatch", "Receive"].includes(task) && <label>{task==="Receive"?"Actual received quantity":"Quantity"}<input name="qty" type="number" min={task==="Receive"?0:1} step="1" required/></label>}
+        {["Register batch","Dispatch"].includes(task) && <label>{task === "Register batch" ? "Batch draft SHA-256" : "Delivery note SHA-256 (optional)"}<input name="digest" placeholder="0x…" required={task === "Register batch"}/></label>}
+        {task==="Receive" && <label>Reason if short<input name="reason"/></label>}
+        {task === "Update shipment" && <>
+          <label>Shipment stage<select name="stage"><option value="1">Picked up</option><option value="2">On the way</option><option value="3">Arrived</option></select></label>
+          <label>Note (optional)<input name="note"/></label>
+        </>}
+        {task === "Resolve dispute" && <>
+          {session.role === "QUALITY_OFFICER" && <label>Accepted quantity (leave blank to use the reported quantity)<input name="accepted" type="number" min="0" step="1"/></label>}
+          <label>Reason<input name="reason" required/></label>
+        </>}
+        <button>{busy?"Working…":task==="Trace batch"?"Look up batch":"Review in MetaMask"}</button>
+      </fieldset></form></>}
+    {message && <p role="status" className="notice">{message}</p>}
+    {hash && <p className="wrap">Transaction <code>{hash}</code></p>}
+    {result && <TraceResults trace={result}/>}
+  </section>;
+}
