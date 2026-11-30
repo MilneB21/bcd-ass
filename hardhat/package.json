@@ -1,0 +1,28 @@
+{
+  "name": "group7-hardhat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Group 7 BCD - Food ingredient traceability DApp: Solidity contracts and Hardhat setup",
+  "scripts": {
+    "compile": "npx hardhat compile",
+    "test": "npx hardhat test",
+    "node": "npx hardhat node",
+    "deploy": "npx hardhat ignition deploy ./ignition/modules/Deployment.ts --reset --network localhost",
+    "seed": "npx hardhat run scripts/seed.ts --network localhost",
+    "export": "npx hardhat run scripts/export-abi.ts",
+    "setup:local": "npm run deploy && npm run seed && npm run export"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox-viem": "^4.1.2",
+    "@openzeppelin/contracts": "^5.6.1",
+    "@types/chai": "^4.3.20",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.20.7",
+    "chai": "^4.5.0",
+    "hardhat": "^2.30.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.3",
+    "viem": "^2.58.8"
+  }
+}
