@@ -1,9 +1,11 @@
+import { resolve } from "node:path";
 
 const nextConfig = {
   /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
+    root: resolve(import.meta.dirname, ".."),
     rules: {
       "*.css": {
         loaders: ["@tailwindcss/turbopack"],
@@ -13,5 +15,5 @@ const nextConfig = {
   },
 };
 
-module.exports = nextConfig;
+export default nextConfig;
 

@@ -18,12 +18,14 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 label{display:grid;gap:5px;font-size:.86rem;font-weight:650;margin:12px 0}
 input,select,textarea{font:inherit;font-weight:400;width:100%;color:var(--ink);background:#fff;border:1px solid #cbdad1;border-radius:8px;padding:9px 10px}
 input[type=file]{padding:7px}.search{max-width:310px;margin-bottom:18px}
+.batch-actions{display:flex;align-items:flex-end;flex-wrap:wrap;gap:12px}.batch-actions label{width:min(100%,310px);margin:0}.panel>form.batch-actions{margin-bottom:18px}
 .table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}table{width:100%;border-collapse:collapse;text-align:left;font-size:.88rem;white-space:nowrap}
 th,td{padding:13px 14px;border-bottom:1px solid var(--line)}tr:last-child td{border-bottom:0}th{font-size:.76rem;color:#4b6256;background:#f2f7f3}td small{display:block;color:var(--muted)}.lot{font-weight:700}
 .pill{display:inline-block;background:#eaf0fa;color:#254772;border-radius:30px;padding:3px 9px;font-size:.78rem;font-weight:650}.pill.received,.pill.resolved{background:#e4f4e7;color:#225b36}.pill.overdue,.pill.disputed{background:#fff0df;color:#784017}
 .empty,.notice,.history{padding:14px;margin-top:14px;border-radius:8px;background:#f2f7f3}.history>.table-wrap{margin-top:12px;background:white}
 .cards{padding:0;display:grid;gap:12px;list-style:none}.cards>li{border:1px solid var(--line);border-radius:10px;padding:14px}.cards button{margin-top:10px}
 .wallet{max-width:760px}.wallet>button{margin-top:14px}.wallet-id{padding:12px 0;display:grid;gap:3px;overflow-wrap:anywhere}.wallet fieldset{border:0;padding:0;margin:0;min-width:0}
+.wallet-id>button{justify-self:start;margin-top:6px}
 .wrap{overflow-wrap:anywhere}.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 dialog{border:1px solid var(--line);border-radius:16px;padding:20px;width:min(500px,calc(100% - 32px));color:var(--ink);box-shadow:0 16px 65px #092d2740}dialog::backdrop{background:#122c2480}.form-actions{justify-content:flex-end;margin-top:18px}.error{color:#9b3126}.icon{font-size:1.2rem;line-height:1;padding:6px 9px}
 @media(max-width:620px){.frame{width:calc(100% - 28px)}.hero,.section-head{align-items:stretch;flex-direction:column}.hero,.panel{padding:18px}.panel{margin-bottom:20px}.hero{margin-top:15px}.section-head button{align-self:flex-start}}

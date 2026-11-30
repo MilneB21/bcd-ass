@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 
 const maxUnsignedBigInt = 18446744073709551615n;
 
+export class BatchDraftInputError extends Error {}
+
 export async function readBatchDraft(database, lotCode) {
   const [rows] = await database.execute(
     `SELECT lot_code AS lotCode,
@@ -22,19 +24,19 @@ export async function createBatchDraft(database, registry, input) {
   const { lotCode, productId, quantity, productionDate, expiryDate } = input;
 
   if (typeof lotCode !== "string" || !/^[A-Z0-9]+-[0-9]{4}-[0-9]{4}$/.test(lotCode) || lotCode.length > 64) {
-    throw new Error("Use a lot code like CHK-2026-0003.");
+    throw new BatchDraftInputError("Use a lot code like CHK-2026-0003.");
   }
 
   for (const [field, value] of Object.entries({ productId, quantity })) {
     if (typeof value !== "string" || !/^[1-9][0-9]{0,19}$/.test(value) || BigInt(value) > maxUnsignedBigInt) {
-      throw new Error(`${field} must be a positive whole number in MySQL's unsigned BIGINT range.`);
+      throw new BatchDraftInputError(`${field} must be a positive whole number in MySQL's unsigned BIGINT range.`);
     }
   }
 
   const now = Math.floor(Date.now() / 1000);
   if (!Number.isSafeInteger(productionDate) || !Number.isSafeInteger(expiryDate)
       || productionDate <= 0 || productionDate > now || expiryDate <= productionDate) {
-    throw new Error("Provide valid production and expiry dates as Unix seconds.");
+    throw new BatchDraftInputError("Provide valid production and expiry dates as Unix seconds.");
   }
 
   const { unit } = await registry.getProduct(productId);

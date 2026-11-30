@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { applyAction, organisations, products, seed, storageKey } from "./ledger";
 import { ActionForm } from "./forms";
+import BatchLookup from "./batch-lookup";
 import Wallet from "./wallet";
 
 const tabs = ["Batches", "Shipments", "Local blockchain"];
@@ -11,6 +12,7 @@ export default function Home() {
   const [data, setData] = useState(seed);
   const [actor, setActor] = useState("supplier");
   const [tab, setTab] = useState("Batches");
+  const [showDemoBatches, setShowDemoBatches] = useState(false);
   const [query, setQuery] = useState("");
   const [lot, setLot] = useState(null);
   const [form, setForm] = useState(null);
@@ -77,13 +79,14 @@ export default function Home() {
     <header className="topbar"><div className="frame top-inner"><div className="brand"><span aria-hidden="true">F</span>Fieldlog</div><button className="secondary" onClick={() => changeTab("Local blockchain")}>Connect MetaMask</button></div></header>
     <main className="frame">
       <section className="hero"><div><p className="eyebrow">FOOD SUPPLY CHAIN</p><h1>Ingredient traceability</h1><p>Follow ingredient lots from supplier to distribution centre to restaurant.</p></div>
-        {tab !== "Local blockchain" && <label className="role">Browser demo · Switch organisation<select value={actor} onChange={e=>setActor(e.target.value)}>{Object.entries(organisations).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
+        {(tab === "Shipments" || (tab === "Batches" && showDemoBatches)) && <label className="role">Browser demo · Switch organisation<select value={actor} onChange={e=>setActor(e.target.value)}>{Object.entries(organisations).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
       </section>
       <nav aria-label="Workspace" className="tabs">{tabs.map(t=><button key={t} aria-current={tab===t?"page":undefined} onClick={()=>changeTab(t)}>{t}</button>)}</nav>
       {feedback && <p className="notice" role="status">{feedback}</p>}
       {tab==="Local blockchain" && <Wallet/>}
-      {tab==="Batches" && <section className="panel">
-        <div className="section-head"><div><h2>Batch registry</h2><p>Find a lot and view its custody history.</p></div>{actor==="supplier" && <button disabled={!ready} onClick={()=>open("Register batch")}>+ Register batch</button>}</div>
+      {tab==="Batches" && !showDemoBatches && <BatchLookup showDemo={()=>setShowDemoBatches(true)}/>}
+      {tab==="Batches" && showDemoBatches && <section className="panel">
+        <div className="section-head"><div><h2>Browser demo batches</h2><p>Find a lot and view its custody history.</p></div><div className="batch-actions"><button className="secondary" onClick={()=>setShowDemoBatches(false)}>Saved batches</button>{actor==="supplier" && <button disabled={!ready} onClick={()=>open("Register batch")}>+ Register batch</button>}</div></div>
         <label className="search">Search batches<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Lot code or ingredient"/></label>
         {visible.length ? <div className="table-wrap"><table><thead><tr><th>Lot code</th><th>Ingredient</th><th>Quantity</th><th>Expiry</th><th>Status</th><th>History</th></tr></thead><tbody>{visible.map(b => {
           return <tr key={b.id}><td className="lot">{b.id}</td><td>{b.product}</td><td>{b.quantity} {products[b.product]}</td><td>{b.expires}</td><td><span className="pill received">Active</span></td><td><button className="secondary" onClick={()=>setLot(lot===b.id?null:b.id)}>{lot===b.id?"Hide history":"View history"}</button></td></tr>;

@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 
+export class BatchRegistrationError extends Error {}
+
 export async function readRegistrationDraft(database, lotCode) {
   const [[draft]] = await database.execute(
     `SELECT record_bytes, data_hash, submission_status, on_chain_batch_id,
@@ -11,7 +13,7 @@ export async function readRegistrationDraft(database, lotCode) {
     [lotCode],
   );
   if (!draft?.record_bytes || !draft.data_hash) {
-    throw new Error("Create this draft through create-draft before registering it.");
+    throw new BatchRegistrationError("This lot needs a hashed draft before it can be registered.");
   }
 
   const digest = createHash("sha256").update(draft.record_bytes).digest();
@@ -28,7 +30,7 @@ export async function readRegistrationDraft(database, lotCode) {
 
 export async function confirmBatchRegistration(database, provider, registry, chainId, lotCode, txHash) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
-    throw new Error("Provide the 0x-prefixed registration transaction hash.");
+    throw new BatchRegistrationError("Provide the 0x-prefixed registration transaction hash.");
   }
   const draft = await readRegistrationDraft(database, lotCode);
   if ((await provider.getNetwork()).chainId !== BigInt(chainId)) {
@@ -37,7 +39,7 @@ export async function confirmBatchRegistration(database, provider, registry, cha
 
   const receipt = await provider.getTransactionReceipt(txHash);
   if (receipt?.status !== 1) {
-    throw new Error("The transaction is missing, pending, or reverted.");
+    throw new BatchRegistrationError("The transaction is missing, pending, or reverted.");
   }
 
   const address = (await registry.getAddress()).toLowerCase();
@@ -51,7 +53,7 @@ export async function confirmBatchRegistration(database, provider, registry, cha
       || event.productId.toString() !== draft.record.productId
       || event.quantity.toString() !== draft.record.quantity
       || event.supplier.toLowerCase() !== receipt.from.toLowerCase()) {
-    throw new Error("The receipt does not match this draft and BatchRegistry deployment.");
+    throw new BatchRegistrationError("The receipt does not match this draft and BatchRegistry deployment.");
   }
 
   const blockTag = receipt.blockNumber;
@@ -60,11 +62,11 @@ export async function confirmBatchRegistration(database, provider, registry, cha
     registry.getProduct(event.productId, { blockTag }),
   ]);
   if (product.unit !== draft.record.unit) {
-    throw new Error("The draft's unit does not match the product registered on Hardhat.");
+    throw new BatchRegistrationError("The draft's unit does not match the product registered on Hardhat.");
   }
   if (registered.productionDate !== BigInt(draft.record.productionDate)
       || registered.expiryDate !== BigInt(draft.record.expiryDate)) {
-    throw new Error("The registered batch dates do not match the stored draft.");
+    throw new BatchRegistrationError("The registered batch dates do not match the stored draft.");
   }
 
   const batchId = event.batchId.toString();
@@ -87,7 +89,7 @@ export async function confirmBatchRegistration(database, provider, registry, cha
         || !saved.registration_tx_hash?.equals(hashBytes)
         || !saved.registration_block_hash?.equals(blockHashBytes)
         || saved.registration_log_index !== log.index || saved.dataHash !== draft.dataHash) {
-      throw new Error("The draft is no longer pending and this receipt was not previously saved for it.");
+      throw new BatchRegistrationError("The draft is no longer pending and this receipt was not previously saved for it.");
     }
   }
 
