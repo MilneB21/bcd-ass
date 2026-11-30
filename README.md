@@ -2,20 +2,98 @@
 
 Blockchain assignment for tracing a chicken batch from a supplier through a distribution centre to restaurants. The team uses MySQL 8.4 for off-chain data and Member 1's Hardhat contracts for batch registration and custody events.
 
+## Team workflow
+
+Use `codex/group7-integration` as the shared development branch. [Draft PR #4](https://github.com/MilneB21/bcd-ass/pull/4) brings the contracts, backend, frontend, and setup docs together for review against `main`.
+
+| Member | Owns | Handoff |
+| --- | --- | --- |
+| 1 | `hardhat/`, core contracts, roles, and deployment | Run contract tests and regenerate the deployment addresses and ABIs when the contracts change. |
+| 2 | `backend/`, `sql/`, and the Next.js API routes under `frontend/src/app/api/` | Maintain the MySQL schema, receipt verification, transfer and trace queries, and evidence uploads. |
+| 3 | `frontend/src/app/`, dashboard and MetaMask flow | Use the shared API and wallet on the same deployment. Check that saved batches and transfers still appear after refresh. |
+| 4 | Evidence and withdrawal contracts and screens, team demo and submission | Use the evidence digest and restaurant trace described below. Integrate and test evidence registration and withdrawal acknowledgements with the team. |
+
+Start new work from the latest integration branch. For example, Member 4 can run these commands from an existing checkout and open a PR with `codex/group7-integration` as its base.
+
+```powershell
+git fetch origin
+git switch -c member4/evidence-withdrawals origin/codex/group7-integration
+# Make changes, run the checks for your part, and commit.
+git push -u origin member4/evidence-withdrawals
+```
+
+Include the setup changes and test results in each PR. Use migrations for schema changes and refresh the committed ABI snapshots when a contract interface changes. Keep MySQL passwords in your local environment and use the public Hardhat test accounts only on the local chain.
+
+## Run the integrated app
+
+For a new checkout, clone the integration branch. For an existing checkout, switch to `codex/group7-integration` and pull its latest commits.
+
+```powershell
+git clone --branch codex/group7-integration https://github.com/MilneB21/bcd-ass.git
+Set-Location bcd-ass
+npm.cmd --prefix hardhat ci
+npm.cmd --prefix backend ci
+npm.cmd --prefix frontend ci
+```
+
+1. Set up [MySQL](#local-mysql-setup) using the starter and all seven migrations.
+2. In a dedicated PowerShell window at the repository root, run `npm.cmd --prefix hardhat run node -- --hostname 127.0.0.1`. Keep it running on port `8545`. In another window, run `npm.cmd --prefix hardhat run setup:local` once on the fresh node to deploy, seed, and export the contracts.
+3. Add the settings below to `frontend/.env.local`. If deployment addresses differ from the checked-in snapshots, add the address entries from `hardhat/exports/frontend.env` to the same file. Use one set of deployment addresses for Next.js and MetaMask.
+
+   ```dotenv
+   BCD_DB_HOST=127.0.0.1
+   BCD_DB_PORT=3306
+   BCD_DB_NAME=bcd_traceability
+   BCD_DB_USER=your_mysql_user
+   BCD_DB_PASSWORD=your_mysql_password
+   ```
+
+4. From the root, run `npm.cmd --prefix frontend run dev -- --hostname 127.0.0.1` and open the URL it prints. Connect MetaMask to `http://127.0.0.1:8545` on chain ID `31337`. Use **Change connected accounts** to grant access to the demo roles you need.
+
+Keep the MySQL demo schema paired with its running Hardhat node. Restarting Hardhat clears the chain history and reuses numeric IDs. For a fresh deployment, apply the starter and migrations to a fresh demo schema and point `BCD_DB_NAME` to it. [Tool installation and wallet setup](SETUP.md) · [Contract interface](SHARED_INTERFACE_SPEC.md)
+
 ## Local MySQL setup
 
-1. Connect to a local MySQL 8.4 server with an account that can create a database and its tables.
-2. Open `bcd_mysql_starter.sql` in MySQL Workbench and execute the whole script. From the command line, open the MySQL client with `mysql -u YOUR_LOCAL_USER -p` and run `SOURCE bcd_mysql_starter.sql` from the repository directory.
-3. The starter's final query checks the original SQL-only fixture, `CH-001`. The integrated demo uses the tables created by the migrations below and the Hardhat lot `CHK-2026-0003`.
-4. Run `sql/001_create_batch_drafts.sql` after the starter to create the batch draft table. In the MySQL client, run `SOURCE sql/001_create_batch_drafts.sql` from the repository directory.
-5. Run `SOURCE sql/002_add_batch_draft_hash.sql` once per database to add storage for the exact batch record bytes and SHA-256 digest. Existing draft rows are preserved.
-6. Run `SOURCE sql/003_add_batch_registration_receipt.sql` once per database before trying Hardhat registration. It adds fields for the confirmed receipt and supplier wallet.
-7. Run `SOURCE sql/004_create_batch_transfers.sql` to store verified dispatches by their contract-assigned transfer IDs.
-8. Run `SOURCE sql/005_add_transfer_receipts.sql` once per database before receiving a transfer.
-9. Run `SOURCE sql/006_create_batch_evidence.sql` before storing evidence files.
-10. Run `SOURCE sql/007_add_transfer_corrections.sql` once per database before listing or resolving transfers. It adds separate correction fields while preserving the original dispatch and disputed receipt.
+From the repository root, open the MySQL 8.4 client with `mysql -h 127.0.0.1 -u root -p` or use MySQL Workbench. Run the starter and the numbered migrations in order. Apply each migration once per schema.
 
-## Read a draft from Node.js
+```sql
+SOURCE bcd_mysql_starter.sql
+SOURCE sql/001_create_batch_drafts.sql
+SOURCE sql/002_add_batch_draft_hash.sql
+SOURCE sql/003_add_batch_registration_receipt.sql
+SOURCE sql/004_create_batch_transfers.sql
+SOURCE sql/005_add_transfer_receipts.sql
+SOURCE sql/006_create_batch_evidence.sql
+SOURCE sql/007_add_transfer_corrections.sql
+```
+
+These scripts use `bcd_traceability`. To prepare a fresh schema with a different name, apply copies of the scripts with that schema name in the `CREATE DATABASE` and `USE` statements. The starter's final query checks only the original SQL fixture, `CH-001`. Register a fresh lot from the browser for the integrated demo.
+
+## Team demo checklist
+
+Use a fresh lot such as `CHK-2026-0006` and record the batch ID and transfer IDs returned by the current deployment.
+
+| Check | Action and expected result |
+| --- | --- |
+| Batch registration | Sign as the supplier and register 100 cases of chicken fillet. **Batches** shows **Confirmed** after refresh. |
+| Custody and trace | Dispatch 100 to the distribution centre and receive all 100. Send 60 to Restaurant A and 40 to Restaurant B. The batch trace lists both restaurants. |
+| Dispute and correction | Restaurant A receives 60. Restaurant B reports 38 of 40, which shows **Disputed** with no accepted quantity. The sender resolves it at 38 accepted and 2 written off. **Shipments** retains the dispatch, receipt, and correction hashes. |
+| Overdue delivery | Leave a separate transfer in transit past its deadline. Its live status shows **Overdue**. See the [delayed-delivery CLI steps](#list-transfers-and-check-overdue-deliveries). |
+| Evidence and withdrawal | Upload a sample file, verify that the original matches and an edited copy fails, then use Member 4's contracts to register the digest and show one acknowledged and one pending restaurant notice. |
+
+The browser registration, shipment, trace, and off-chain evidence checks have passed on the integration branch. The on-chain evidence and withdrawal checks belong to Member 4's integration. Save the demo output and transaction hashes, run a clean team rehearsal, and review PR #4 before merging into `main`.
+
+```powershell
+npm.cmd --prefix hardhat test
+npm.cmd --prefix frontend run lint
+npm.cmd --prefix frontend run build
+```
+
+## Backend CLI reference
+
+The CLI examples use lot `CHK-2026-0003` in the default local MySQL schema, `bcd_traceability`. Use the team demo above to test through the browser.
+
+### Read a draft from Node.js
 
 Run these PowerShell commands from the repository directory after creating a local draft. Enter the MySQL password when prompted. Set `BCD_DB_USER` before running the check if you use a MySQL account other than `root`.
 
@@ -26,13 +104,13 @@ npm.cmd --prefix backend run read-draft -- CHK-2026-0003
 
 For a newly created draft, expect `submissionStatus: "pending"` and `onChainBatchId: null`. The query returns product ID and quantity as decimal strings to preserve their MySQL integer precision. The shared Next.js app can call `readBatchDraft` with its server-side MySQL connection pool.
 
-## Create a draft and hash it
+### Create a draft and hash it
 
 Apply the SQL migrations and start the seeded Hardhat node before creating a draft. From the repository directory, run `npm.cmd --prefix backend run create-draft -- CHK-2026-0003 "C:\path\to\hardhat\exports"`. This creates a sample draft for 100 cases of chicken. The backend reads the unit for product `1` from `BatchRegistry.getProduct` before hashing the draft. Use a fresh lot code if you repeat it.
 
 The command returns `submissionStatus: "pending"`, a null on-chain ID, and a `dataHash` in the contract's `0x`-prefixed format. The digest covers the exact saved UTF-8 record bytes. Registration checks the product unit again when verifying the receipt.
 
-## Register and verify a draft on Hardhat
+### Register and verify a draft on Hardhat
 
 In Member 1's `hardhat/` directory, start the node with `npm.cmd run node`. Keep it running and execute `npm.cmd run setup:local` in another terminal for the fresh node. That deploys the contracts, loads the demo roles and product, and generates deployment exports. The seed uses `CHK-2026-0001`; create a different lot through the backend.
 
@@ -40,13 +118,13 @@ From the backend repo directory, run `npm.cmd --prefix backend run register-draf
 
 To verify an already-submitted transaction, use `npm.cmd --prefix backend run confirm-draft -- CHK-2026-0003 "C:\path\to\hardhat\exports" 0xTRANSACTION_HASH`. A matching retry returns the same saved result. Restarting a local Hardhat node clears its chain history, so use a fresh demo database for a new chain when you need to register the same lots again.
 
-## Dispatch a confirmed batch to the distribution centre
+### Dispatch a confirmed batch to the distribution centre
 
 Keep the Hardhat node that registered the batch running. From the backend repo directory run `npm.cmd --prefix backend run dispatch-draft -- CHK-2026-0003 "C:\path\to\hardhat\exports"`. The demo sends the draft's full quantity from its supplier to the distribution centre, with an arrival deadline 24 hours after Hardhat's pending block time.
 
 The command checks the successful `TransferCreated` receipt and saves the batch ID, transfer ID, sender and receiver wallets, quantity, deadline and transaction reference in `batch_transfers`. Expect `custodyStatus: "InTransit"`. To verify an already-submitted dispatch again, run `npm.cmd --prefix backend run confirm-transfer -- CHK-2026-0003 "C:\path\to\hardhat\exports" 0xDISPATCH_TX_HASH`. Reusing the same receipt keeps one MySQL row.
 
-## Receive a transfer
+### Receive a transfer
 
 Run `npm.cmd --prefix backend run receive-transfer -- CHK-2026-0003 "C:\path\to\hardhat\exports" TRANSFER_ID`, substituting the ID printed by dispatch. The command uses the saved destination wallet to sign the local delivery. It verifies the `ReceiptConfirmed` event and saves the reported and accepted quantities, receipt transaction reference, and `Received` status.
 
@@ -54,72 +132,71 @@ To verify an existing delivery transaction again, run `npm.cmd --prefix backend 
 
 Once the distribution centre has received the stock, dispatch 60 of the 100 cases to Restaurant A with `npm.cmd --prefix backend run dispatch-restaurant -- CHK-2026-0003 "C:\path\to\hardhat\exports" A 60`. Receive that delivery with `receive-transfer` using the new transfer ID. The remaining 40 cases at the distribution centre are available for the Restaurant B demo.
 
-## Report a receipt discrepancy
+### Report a receipt discrepancy
 
 Dispatch 40 cases to Restaurant B with `npm.cmd --prefix backend run dispatch-restaurant -- CHK-2026-0003 "C:\path\to\hardhat\exports" B 40`. Use the resulting transfer ID in `npm.cmd --prefix backend run dispute-transfer -- CHK-2026-0003 "C:\path\to\hardhat\exports" TRANSFER_ID 38`.
 
 The backend verifies the receiver's `ReceiptDisputed` event and saves its transaction reference. Expect 40 sent, 38 reported, a null accepted quantity, and `Disputed` status. Restaurant B has zero credited stock for this transfer until a correction is recorded on chain. Use `confirm-delivery` with the dispute transaction hash if you need to verify the same event again.
 
-## Trace a batch to its restaurant destinations
+### Trace a batch to its restaurant destinations
 
 Run `npm.cmd --prefix backend run trace-batch -- CHK-2026-0003 "C:\path\to\hardhat\exports"`. The trace uses Hardhat's `getBatchRecipients` for the restaurant list, so a restaurant appears as soon as a dispatch reaches the chain. It then attaches MySQL transfer records and receipt references for each address. An empty transfer list means the destination is on chain and its dispatch is still waiting to be verified into MySQL.
 
-## List transfers and check overdue deliveries
+### List transfers and check overdue deliveries
 
 Run `npm.cmd --prefix backend run list-transfers -- CHK-2026-0003 "C:\path\to\hardhat\exports"` for all saved transfers, including the supplier-to-distribution-centre leg. Each in-transit row uses Hardhat's `isOverdue` check. An overdue transfer stays in transit until a receipt is recorded.
 
 For a delayed-delivery demo, create and register a fresh lot, then pass `30` as the last argument to `dispatch-draft` to set a 30-second deadline. Keep the transfer open, wait past the deadline and mine a block on the local node with `evm_mine`. Run `list-transfers` again and check `isOverdue: true`.
 
-## Resolve a disputed receipt
+### Resolve a disputed receipt
 
 Run `npm.cmd --prefix backend run resolve-transfer -- CHK-2026-0003 "C:\path\to\hardhat\exports" TRANSFER_ID` for Restaurant B's disputed transfer. This local demo uses the sender to accept the receiver's reported quantity. Expect `Resolved`, 38 accepted and 2 written off. The dispatch, disputed receipt and correction remain separately identifiable by their transaction hashes. To retry verification without resubmitting, run `confirm-correction` with the same lot, exports path, transfer ID and the existing correction transaction hash.
 
 ## Member 2 handoff
 
-Use these modules from server-side routes in the team's Next.js app. Keep database credentials server-side. The CLI's unlocked-account signing is for the local demo. In the app, the wallet submits the transaction, then the route passes its hash to the relevant verification function.
+The Next.js routes below call the shared backend modules. The wallet submits transactions and the server verifies their receipts before updating MySQL.
 
-| Route purpose | Backend function |
+| Route | Backend function |
 | --- | --- |
-| Read or create a batch draft | `readBatchDraft(database, lotCode)` or `createBatchDraft(database, registry, input)` |
-| Verify batch registration | `confirmBatchRegistration` |
-| List batch transfers and restaurant destinations | `readBatchTransfers` and `readBatchTrace` |
-| Verify dispatch, delivery, dispute or correction | `confirmTransfer`, `confirmDelivery` or `confirmCorrection` |
-| Store and verify evidence | `storeBatchEvidence` and `verifyBatchEvidence` |
+| `GET /api/batches/{lotCode}` | `readBatchDraft` |
+| `POST /api/batches` | `createBatchDraft` and draft reuse |
+| `POST /api/batches/{lotCode}/confirm` | `confirmBatchRegistration` |
+| `GET /api/batches/{lotCode}/transfers` | `readBatchTransfers` |
+| `POST /api/batches/{lotCode}/transfers` | `confirmTransfer`, `confirmDelivery`, or `confirmCorrection` |
+| `GET /api/batches/{lotCode}/trace` | `readBatchTrace` |
+| `POST /api/batches/{lotCode}/evidence` | `storeBatchEvidence` or `verifyBatchEvidence` |
 
 The integrated custody states are `InTransit`, `Received`, `Disputed` and `Resolved`. The backend verifies `BatchRegistered`, `TransferCreated`, `ReceiptConfirmed`, `ReceiptDisputed` and `CorrectionRecorded` using the exported ABIs. Contract IDs are decimal strings at the API boundary, and deadlines and dates are Unix seconds.
 
-### What each member needs
+### Member 4 integration
 
-- **Member 1:** Share the fresh `hardhat/exports/` from the demo node. The backend reads `deployment.json`, `abi/batchRegistry.json`, and `abi/custodyLedger.json`. Share changes to function signatures, event fields or demo roles with Members 2 and 3.
-- **Member 3:** Start with batch details and restaurant tracing in server-side Next.js routes. Create drafts through the backend, use the returned `dataHash` in the MetaMask call, and send the transaction hash to the server verifier. Keep numeric IDs and whole quantities as decimal strings at the API boundary.
-- **Member 4:** Use `storeBatchEvidence` and pass the returned `dataHash` and current on-chain `batchId` to the evidence contract. Keep the original file in MySQL. Use `readBatchTrace` to find withdrawal targets, including destinations with a dispatch still in transit.
+1. POST a multipart upload with a `file` field to `/api/batches/{lotCode}/evidence`. Use the returned `batchId` and `dataHash` in your evidence contract. MySQL stores the original bytes. To compare a file with the stored record, submit the candidate file and the original `dataHash` to the same endpoint.
+2. Read `GET /api/batches/{lotCode}/trace` for withdrawal targets, including restaurants with deliveries still in transit. Use the wallets returned from the current Hardhat deployment.
+3. Add the evidence and withdrawal contracts to the deployment and export flow. Test the original and edited file, register the digest from the authorised wallet, and show an acknowledged and a pending notification. [Frontend API details](frontend/README.md#evidence-api-handoff)
 
 ### Prompt to paste into your agent
 
 ```text
-I'm Member [1, 3 or 4] in Group 7. We're combining Member 2's backend
-(PR #1, codex/mysql-starter) with Member 1's Hardhat contracts
-(PR #2, member1/hardhat-contracts) in MilneB21/bcd-ass.
+I'm Member [1, 2, 3 or 4] in Group 7. Start from codex/group7-integration in
+MilneB21/bcd-ass (draft PR #4). Read the root and frontend READMEs, the
+shared interface spec, and the current Hardhat exports. Use the same
+Hardhat deployment for the backend and MetaMask, and MySQL 8.4 with all
+seven migrations applied.
 
-Read README.md, backend/, sql/, SHARED_INTERFACE_SPEC.md and the current
-hardhat/exports/. Check which branches are already merged. Use MySQL 8.4
-and the same Hardhat RPC, deployment addresses and ABIs as the wallet.
-Use CHK-2026-0003 as the shared demo lot and look up its batch ID on the
-current deployment. Product 1 is chicken fillet in cases.
+Work on my member's part.
+- Member 1: maintain the core contracts and roles. Regenerate the deployment
+  addresses and ABIs after a contract change.
+- Member 2: maintain the MySQL migrations and Next.js receipt verification,
+  batch, transfer, trace, and evidence routes.
+- Member 3: use the existing API and wallet flow for the dashboard. Verify
+  that confirmed batches and shipments still appear after refreshing.
+- Member 4: use the evidence API's SHA-256 digest and batch ID for the evidence
+  contract. Use the trace API's restaurant wallets for withdrawals. Test an
+  acknowledged notice and a pending one.
 
-Work on my member's part only.
-- Member 1: verify that fresh exports include BatchRegistry and CustodyLedger
-  and their event signatures match the backend.
-- Member 3: use Member 2's backend functions in server-side Next.js routes.
-  Start with the batch and restaurant trace reads. For updates, have MetaMask
-  send the transaction and pass its hash to the server verifier.
-  Keep MySQL credentials on the server.
-- Member 4: use storeBatchEvidence to get the digest and current batch ID.
-  Register the digest in the evidence contract. Use readBatchTrace to
-  find withdrawal targets, including in-transit deliveries.
-
-Run the checks for my part. Report what passed, what is pending, and which
-branch or files the team should use.
+Use a fresh demo lot and the batch and transfer IDs from the current node.
+Put changes on a separate topic branch, open a PR against the integration
+branch, and report the tests and setup steps for the team.
 ```
 
 ## Store and check batch evidence
@@ -127,3 +204,7 @@ branch or files the team should use.
 Run `npm.cmd --prefix backend run store-evidence -- CHK-2026-0003 "C:\path\to\sample.txt"`. The prototype saves the original bytes in MySQL off-chain, linked to the confirmed batch ID, and returns a SHA-256 `dataHash` that Member 4 can register on chain. It supports files under 16 MiB. Storing identical bytes for the same batch reuses the existing record.
 
 Run `npm.cmd --prefix backend run verify-evidence -- CHK-2026-0003 "C:\path\to\sample.txt" 0xDIGEST`, using the returned digest. Expect `matches: true` for the original and `matches: false` for a changed copy. This command compares file bytes with the saved digest. The on-chain evidence registration is a separate step through Member 4's contract.
+
+## Prepare the submission
+
+Follow the assignment and Moodle instructions for the final deadline. Use the team's clean rehearsal to collect verified transaction hashes, UI screenshots, and test results. Package the Markdown setup and feature documentation in `documentation_group_7.zip`. Package the frontend, backend, SQL migrations, Hardhat source, and lockfiles in `implementation_group_7.zip`, excluding `node_modules`, generated build folders, and local credential files.

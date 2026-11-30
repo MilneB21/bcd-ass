@@ -33,11 +33,11 @@ Open the **Batches** tab to look up a saved lot. It loads `CHK-2026-0003` by def
 
 ## Browser demo
 
-The Batches and Shipments tabs use sample records saved in browser storage. Search for CHK-2026-0003 and open its custody history. Switch to Puchong Restaurant and receive T-002 with 38 of 40 cases to demonstrate a discrepancy.
+Use **Browser demo** on the Batches or Shipments tab to open sample records saved in browser storage. In that mode, search for CHK-2026-0003 and open its custody history. Switch to Puchong Restaurant and receive T-002 with 38 of 40 cases to demonstrate a discrepancy.
 
 ## Hardhat and MetaMask
 
-Use the team's running Hardhat node at http://127.0.0.1:8545 (chain ID 31337) and a browser with MetaMask. Use an account registered in that deployment. Copy the values from the deployment's frontend.env to a new .env.local in this frontend folder. The ABI snapshots are in src/abi. If the team changes a contract interface, replace its snapshot with the fresh export.
+Use the team's running Hardhat node at http://127.0.0.1:8545 (chain ID 31337) and a browser with MetaMask. Use an account registered in that deployment. If deployment addresses differ from the checked-in snapshots, add the address entries from `hardhat/exports/frontend.env` to your existing `.env.local`. The ABI snapshots are in `src/abi`. If the team changes a contract interface, replace its snapshot with the fresh export.
 
 Select **Local blockchain** to query a registered lot or use actions for your wallet role. On a fresh node with Member 1's seed, trace `CHK-2026-0001`. Use the MySQL database paired with the running deployment. If you reset the chain, use a fresh demo database for the new deployment.
 

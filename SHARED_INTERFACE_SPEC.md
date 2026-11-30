@@ -16,7 +16,7 @@ Project: Blockchain-Based Food Ingredient Supply Chain Traceability System (McDo
 | 3 – Frontend/wallet | MetaMask, role-based pages, batch/dispatch/receipt forms | Roles, accounts, contract functions, errors (§2, §7) |
 | 4 – Evidence/withdrawals | `EvidenceRegistry`, `WithdrawalManager`, testing, final docs | Roles, `AccessControlled` base, batch status, recipient query (§8) |
 
-**Database:** MySQL 8.4. The backend setup and integration guide are in [Member 2's README](https://github.com/MilneB21/bcd-ass/blob/codex/mysql-starter/README.md#member-2-handoff).
+**Database:** MySQL 8.4. Use the [local MySQL setup](README.md#local-mysql-setup) and [Member 2 handoff](README.md#member-2-handoff) on the integration branch.
 
 ---
 

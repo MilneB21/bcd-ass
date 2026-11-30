@@ -87,8 +87,8 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 1. Download the Windows MSI from the [MySQL Community Server 8.4 page](https://dev.mysql.com/downloads/mysql/8.4.html). MySQL Workbench is optional.
 2. Configure the local server on port `3306` and set a local MySQL password.
-3. Follow the database setup in [Member 2's README](https://github.com/MilneB21/bcd-ass/blob/codex/mysql-starter/README.md#local-mysql-setup) to create `bcd_traceability` and run its migrations in order.
-4. Start and seed Hardhat before creating a demo draft. The backend uses `BatchRegistry.getProduct` to look up the product unit. Set up the backend and contracts from PR #1 and PR #2 until both are merged.
+3. Follow the [local MySQL setup](README.md#local-mysql-setup) to create `bcd_traceability` and run its migrations in order.
+4. Start and seed Hardhat before creating a demo draft. The backend uses `BatchRegistry.getProduct` to look up the product unit.
 
 ---
 
@@ -98,9 +98,8 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 ```powershell
 cd "D:\Year 3\BCD"          # any folder you like
-git clone https://github.com/MilneB21/bcd-ass.git
+git clone --branch codex/group7-integration https://github.com/MilneB21/bcd-ass.git
 cd bcd-ass
-git checkout member1/hardhat-contracts   # until it is merged into main
 ```
 
 **Option B: from the zip.** Extract it to a folder **without** OneDrive syncing, because syncing `node_modules` is very slow.
@@ -224,17 +223,7 @@ Type `y` if Ignition asks you to confirm the deployment to `localhost`. When it 
 
 ## 7. Frontend and API (Members 2 and 3)
 
-The frontend and API are Next.js projects that sit next to `hardhat/` in a `frontend/` folder. They use **ethers.js v6** to call the contracts (see the approved proposal, §5.2). Their exact dependencies will be in `frontend/package.json`. The usual steps:
-
-```powershell
-cd frontend
-npm ci
-copy ..\hardhat\exports\frontend.env .env.local   # contract addresses
-# add your server-side MySQL 8.4 connection settings to .env.local
-npm run dev                                       # http://localhost:3000
-```
-
-See the [Member 2 handoff](https://github.com/MilneB21/bcd-ass/blob/codex/mysql-starter/README.md#member-2-handoff) for the backend functions and the prompt each member can pass to their agent.
+Follow [Run the integrated app](README.md#run-the-integrated-app) to configure the Next.js app and its server-side MySQL settings. The [Member 2 handoff](README.md#member-2-handoff) lists the API routes and includes a prompt each member can pass to their agent.
 
 When a `frontend/` folder exists, `npm run export` in `hardhat/` also copies the contract ABIs into `frontend/src/abi/` automatically.
 
