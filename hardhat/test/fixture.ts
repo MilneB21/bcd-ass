@@ -14,11 +14,11 @@ export async function deployCoreFixture() {
   const wallets = await hre.viem.getWalletClients();
   const [admin, supplier, dc, restaurantA, restaurantB, qualityOfficer, auditor, transporter, outsider] = wallets;
 
-  const { accessRegistry: access, batchRegistry: batches, custodyLedger: ledger } =
+  const { accessRegistry: access, batchRegistry: batches, custodyLedger: ledger, evidenceRegistry: evidence, withdrawalManager: withdrawal } =
     await hre.ignition.deploy(DeploymentModule);
 
   const publicClient = await hre.viem.getPublicClient();
-  return { access, batches, ledger, publicClient, admin, supplier, dc, restaurantA, restaurantB, qualityOfficer, auditor, transporter, outsider };
+  return { access, batches, ledger, evidence, withdrawal, publicClient, admin, supplier, dc, restaurantA, restaurantB, qualityOfficer, auditor, transporter, outsider };
 }
 
 /** Same as deployCoreFixture plus one registered chicken batch of 100 cases (batch id 1). */

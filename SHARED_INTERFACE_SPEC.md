@@ -126,18 +126,23 @@ The full addresses are written to `hardhat/exports/deployment.json` by `npm run 
 | `AccessRegistry` | `AccessControlUnauthorizedAccount(account, role)` (not admin), `AlreadyRegistered`, `NotRegistered`, `EmptyName`, `ZeroAddress`, `InvalidRole`, `CannotRemoveOwnAdmin`, `UseRegistryFunctions` |
 | `BatchRegistry` | `Unauthorized(account, role)`, `ProductNotFound`, `BatchNotFound`, `DuplicateLotCode`, `EmptyField` (empty name/unit/lot code/reason or `dataHash`), `InvalidQuantity`, `InvalidDates`, `StatusUnchanged`, `AlreadyWithdrawn` |
 | `CustodyLedger` | `Unauthorized(account, role)`, `TransferNotFound`, `BatchNotActive`, `NotDispatcher`, `InvalidRoute`, `InvalidQuantity` (also: the sender tried to accept a figure other than the receiver's count), `InsufficientBalance(available, requested)`, `InvalidDeadline`, `NotReceiver`, `NotSenderOrQualityOfficer`, `NotTransferParty`, `WrongStatus`, `NotOverdue`, `EmptyReason`, `InvalidTransporter`, `NotTransporter`, `InvalidStage` |
+| `EvidenceRegistry` | `UnauthorisedContributor`, `EmptyEvidenceType`, `InvalidDigest`, `DocumentNotFound`, `QualityCheckNotFound` |
+| `WithdrawalManager` | `EmptyReason`, `WithdrawalAlreadyIssued`, `WithdrawalNotFound`, `NotNotifiedRestaurant`, `AlreadyAcknowledged`, `WithdrawalAlreadyClosed`, `OutstandingAcknowledgements` |
 
-A `CustodyLedger` call can also revert inside `BatchRegistry` (e.g. `BatchNotFound` during `createTransfer`), so decode with **all three ABIs**. The frontend uses **ethers.js v6** (proposal §5.2). Suggested helper (a sketch; check it once the frontend exists):
+A call can revert inside a dependency contract (e.g. `BatchNotFound` during `createTransfer` or `issueWithdrawal`), so decode errors with **all five ABIs**. The frontend uses **ethers.js v6** (proposal §5.2). Suggested helper:
 ```ts
 import { Interface, isError } from "ethers";
 import accessRegistry from "@/abi/accessRegistry.json";
 import batchRegistry from "@/abi/batchRegistry.json";
 import custodyLedger from "@/abi/custodyLedger.json";
+import evidenceRegistry from "@/abi/evidenceRegistry.json";
+import withdrawalManager from "@/abi/withdrawalManager.json";
 
 // one Interface with every custom error (same-named errors have the same signature, so keep one copy)
 const seen = new Set<string>();
 const errors = new Interface(
-  [...accessRegistry.abi, ...batchRegistry.abi, ...custodyLedger.abi].filter(
+  [...accessRegistry.abi, ...batchRegistry.abi, ...custodyLedger.abi,
+   ...evidenceRegistry.abi, ...withdrawalManager.abi].filter(
     (f: any) => f.type === "error" && !seen.has(f.name) && seen.add(f.name)
   )
 );
@@ -157,14 +162,19 @@ try {
 }
 ```
 
-## 8. Hooks for Member 4
+## 8. Integrated Member 4 contract and API interfaces
 
-- Inherit `contracts/AccessControlled.sol` and use `onlyRole(Roles.QUALITY_OFFICER)`, so all contracts share the same roles.
-- **Withdrawal targets (F5):** `CustodyLedger.getBatchRecipients(batchId)` returns every restaurant the batch was dispatched to: deliveries still in transit, received and disputed. A restaurant is listed from the moment of dispatch, so a notice issued while goods are on the road still reaches it.
-- **Hold/withdraw a batch:** `BatchRegistry.updateBatchStatus`. While a batch is not Active, `CustodyLedger` blocks further dispatch and usage, but goods already in transit can still be received. OnHold can be released back to Active; **Withdrawn is final** (`AlreadyWithdrawn`).
-- **Simplest F5 split:** `WithdrawalManager` records notices and acknowledgements; the quality officer's screen calls `updateBatchStatus` directly. If `WithdrawalManager` should change the status itself, the admin registers its contract address with `registerOrganisation(wmAddress, "WithdrawalManager", "contract", QUALITY_OFFICER_ROLE)`. `grantRole` is disabled.
-- **Evidence (F4):** link documents to `batchId` and store their SHA-256. `BatchRegistry.getBatch(batchId).dataHash` is the batch record's own digest.
-- Add the new contracts to `hardhat/ignition/modules/Deployment.ts` (there's a marked spot). `npm run export` picks up `EvidenceRegistry`/`WithdrawalManager` ABIs automatically.
+Both contracts inherit `AccessControlled` and share Member 1's `AccessRegistry`. The live deployment registers `WithdrawalManager` as an organisation holding `Roles.QUALITY_OFFICER`; this lets its status updates call `BatchRegistry.updateBatchStatus` atomically. A human caller still needs their own `QUALITY_OFFICER` role. `grantRole` remains disabled.
+
+| Contract | Role-limited write | Read interfaces |
+| --- | --- | --- |
+| `EvidenceRegistry` (F4) | Contributors (`SUPPLIER`, `TRANSPORTER`, `DISTRIBUTION_CENTRE`, `RESTAURANT`, `QUALITY_OFFICER`) call `registerDocument(batchId, documentType, sha256Digest)` or `recordQualityCheck(batchId, checkType, temperatureDeciCelsius, passed, sha256Digest)`. | `getDocument`, `getQualityCheck`, `getBatchDocumentIds`, `getBatchQualityCheckIds`, `verifyDigest`, `verifyQualityCheckDigest`. |
+| `WithdrawalManager` (F5) | Officers call `placeHold(batchId, reason)`, `releaseHold(batchId, reason)`, `issueWithdrawal(batchId, reason)` and `closeWithdrawal(withdrawalId)`; each notified restaurant calls `acknowledgeWithdrawal(withdrawalId)`. | `withdrawalIdByBatch`, `getWithdrawal`, `getWithdrawalRecipients`, `getPendingRecipients`, `acknowledgedAt`. |
+
+- **Evidence commitment:** Original bytes and their SHA-256 remain in Member 2's `batch_evidence`; the F4 contract stores `bytes32` digests and optional reported temperature/pass status. `BatchRegistry.getBatch(batchId).dataHash` is a separate hash for the initial batch registration, not the evidence file. `POST /api/batches/{lotCode}/evidence/confirm` verifies the receipt/event and stored file bytes before persisting the chain reference in migration 008's `batch_evidence_chain_registrations`. `GET` on the same route lists confirmed entries. Evidence integrity does not independently establish authenticity or reading accuracy.
+- **Withdrawal targets:** `CustodyLedger.getBatchRecipients(batchId)` includes restaurants as soon as a dispatch is made, even while deliveries are in transit or disputed. `issueWithdrawal` snapshots these addresses, permanently updates the batch to Withdrawn, and creates notifications in the same transaction. Only a notified restaurant may acknowledge, and all must acknowledge before the officer closes the notice.
+- **Stock rules:** OnHold and Withdrawn block new dispatch/usage, but deliveries already in transit can still be received. OnHold can be released; Withdrawn is irreversible. Withdrawal notices and acknowledgements are on-chain and do not require an additional database table.
+- **Deployment:** `hardhat/ignition/modules/Deployment.ts` deploys five contracts and registers the manager's role. `npm run export` automatically writes both new ABIs and addresses for the frontend. See [Member 4 workflow](frontend/README.md#member-4-evidence-and-withdrawals).
 
 ## 9. Decisions (based on the proposal)
 

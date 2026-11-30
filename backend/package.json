@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test": "node --test test/*.test.mjs",
     "read-draft": "node batch-draft-cli.mjs read",
     "create-draft": "node batch-draft-cli.mjs create",
     "register-draft": "node batch-draft-cli.mjs register",

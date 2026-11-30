@@ -1,7 +1,7 @@
-# Group 7 – Hardhat (Member 1: Core Solidity)
+# Group 7 – Hardhat (Members 1 and 4)
 
 Smart contracts for the **Blockchain-Based Food Ingredient Supply Chain Traceability System**.
-This folder covers Features F1–F3 and the shared role system. Member 4's F4/F5 contracts plug into it.
+This folder covers Features F1–F5 and the shared role system. Member 1 owns the core batch and custody logic; Member 4 adds the evidence and withdrawal workflows.
 
 | Contract | Purpose | Features |
 |---|---|---|
@@ -10,6 +10,8 @@ This folder covers Features F1–F3 and the shared role system. Member 4's F4/F5
 | `AccessControlled.sol` | Base contract with `onlyRole(...)` that checks the shared registry (Member 4 inherits it) | all |
 | `BatchRegistry.sol` | Product catalogue, batch registration, batch hold/withdraw status | F1 |
 | `CustodyLedger.sol` | Transfers, transporter shipment status, receipts, disputes, corrections, usage, delivery exceptions, hash-chained history | F1, F2, F3 |
+| `EvidenceRegistry.sol` | SHA-256 evidence commitments, quality readings, integrity checks and batch evidence lists | F4 |
+| `WithdrawalManager.sol` | Atomic holds/withdrawals, recipient snapshot, restaurant acknowledgements and closure | F5 |
 
 Agreed field names, IDs and statuses: see [`../SHARED_INTERFACE_SPEC.md`](../SHARED_INTERFACE_SPEC.md).
 
@@ -37,7 +39,7 @@ npm run node
 Terminal 2:
 
 ```powershell
-npm run deploy     # deploys 3 contracts, registers 7 demo organisations and 4 products
+npm run deploy     # deploys 5 contracts, registers 7 demo users + WithdrawalManager and 4 products
 npm run seed       # optional: chicken batch CHK-2026-0001, carried by the transporter, 100 cases already at the DC
 npm run export     # writes ABIs + addresses for the frontend
 ```
@@ -48,7 +50,7 @@ npm run export     # writes ABIs + addresses for the frontend
 
 | File | For |
 |---|---|
-| `exports/abi/accessRegistry.json`, `batchRegistry.json`, `custodyLedger.json` | Frontend (Member 3), copied to `../frontend/src/abi/` automatically if that folder exists |
+| `exports/abi/accessRegistry.json`, `batchRegistry.json`, `custodyLedger.json`, `evidenceRegistry.json`, `withdrawalManager.json` | Frontend (Members 3 and 4), copied to `../frontend/src/abi/` automatically if that folder exists |
 | `exports/frontend.env` | Paste into the frontend `.env` (`NEXT_PUBLIC_ACCESS_REGISTRY_ADDRESS=…` etc.) |
 | `exports/deployment.json` | Chain id, addresses, role ids and demo accounts (Members 2 and 4) |
 
@@ -64,7 +66,7 @@ const tx = await ledger.confirmReceipt(transferId);
 await tx.wait();
 ```
 
-To show a readable error (MetaMask "Reject", or a contract revert such as `NotReceiver`), use the `txErrorName` helper in [`../SHARED_INTERFACE_SPEC.md`](../SHARED_INTERFACE_SPEC.md) §7. It decodes errors with all three ABIs, because a call can revert inside another contract (e.g. `BatchNotFound` from `BatchRegistry` during `createTransfer`).
+To show a readable error (MetaMask "Reject", or a contract revert such as `NotReceiver`), use the `txErrorName` helper in [`../SHARED_INTERFACE_SPEC.md`](../SHARED_INTERFACE_SPEC.md) §7. Extend its ABI list for the Member 4 contracts when displaying their custom errors; a transaction can revert inside another contract (e.g. `BatchNotFound` from `BatchRegistry`).
 
 ## 3. MetaMask
 
@@ -100,36 +102,22 @@ If you ran `npm run seed` (or `setup:local`), steps 1–3 are already done. Star
 - **Little data on chain.** Only IDs, quantities, statuses and SHA-256 digests are stored on chain. Documents and personal details stay in the database.
 - **Batch hold.** A batch that is OnHold or Withdrawn can't be dispatched or used, but goods already on the road can still be received. A restaurant is added to `getBatchRecipients` when the batch is dispatched to it, so withdrawal notices also reach deliveries still on the road. OnHold can be released back to Active; Withdrawn is final.
 - **Disputes.** The sender can only acknowledge the receiver's count. Accepting any other figure (e.g. after a CCTV recount) needs a quality officer.
+- **Quality evidence (F4).** The original file is saved by Member 2's API in MySQL and its SHA-256 digest is committed by a contributor using `EvidenceRegistry`. Quality checks additionally record the reporter's asserted temperature (tenths of a Celsius degree) and pass/fail result. Neither a hash match nor a claimed pass independently validates the source or sensor reading.
+- **Withdrawals (F5).** `WithdrawalManager` is registered as a `QUALITY_OFFICER`-role contract during deployment. A human quality officer signs `placeHold`, `releaseHold` or `issueWithdrawal`; the manager updates `BatchRegistry` and snapshots all restaurant recipients atomically, including shipments still in transit or disputed. Restaurants acknowledge their own notices; closure requires all acknowledgements and never reverses the Withdrawn status.
 
-## 6. Adding Member 4's contracts
+## 6. Member 4 contract integration
 
-```solidity
-import {AccessControlled} from "./AccessControlled.sol";
-import {BatchRegistry} from "./BatchRegistry.sol";
-import {CustodyLedger} from "./CustodyLedger.sol";
-import {Roles} from "./Roles.sol";
+Both new contracts inherit `AccessControlled`, use the same `AccessRegistry` roles as Member 1, and are deployed by `ignition/modules/Deployment.ts`. Deployment registers the `WithdrawalManager` **contract address**, in addition to the seven demonstration wallets, as an organisation holding the `QUALITY_OFFICER` role. This is necessary because `BatchRegistry.updateBatchStatus` checks the *calling contract's* role when invoked by the manager. Do not replace the registration with `grantRole` (disabled).
 
-contract WithdrawalManager is AccessControlled {
-    BatchRegistry public immutable batchRegistry;
-    CustodyLedger public immutable custodyLedger;
+`npm run setup:local` deploys/seeds/exports all five contracts. `npm run export` updates `exports/deployment.json`, `exports/frontend.env`, and the five frontend ABI snapshots. Keep those exports and the running Hardhat node in sync; reinstalling or resetting a local node may invalidate existing contract addresses and all database receipt references.
 
-    constructor(address registry, address batchRegistry_, address custodyLedger_) AccessControlled(registry) {
-        batchRegistry = BatchRegistry(batchRegistry_);
-        custodyLedger = CustodyLedger(custodyLedger_);
-    }
-    function issueWithdrawal(uint256 batchId, string calldata reason) external onlyRole(Roles.QUALITY_OFFICER) { ... }
-}
-```
-
-Then add the contract to `ignition/modules/Deployment.ts` (marked section) and run `npm run deploy && npm run export`.
-
-Simplest F5 split: `WithdrawalManager` records the notices and acknowledgements, and the quality officer's screen calls `BatchRegistry.updateBatchStatus` directly. If `WithdrawalManager` should change the batch status itself, the admin registers its contract address as an organisation with `QUALITY_OFFICER_ROLE` (`registerOrganisation`). `grantRole` is disabled.
+Member 4 browser walkthrough and the MySQL migration are described in [`../README.md`](../README.md#member-4-integration-f4-and-f5).
 
 ## 7. Tests
 
-`npm run test` deploys with the real Ignition module (`test/fixture.ts`), so the deployment itself is tested too. It covers access control (including admin self-lockout and the disabled `grantRole`/`renounceRole`), batch registration rules, the supplier → DC → 2 restaurants flow (F1), transporter shipment stages, the 90-of-100 dispute and correction, including the rule that the sender can't overrule the count (F2), routes, balance checks, overdue exceptions (F3), batch hold/withdrawal behaviour (in-transit deliveries listed for notices; withdrawal is final) and hash-chain tamper detection.
+`npm run test` deploys with the real Ignition module (`test/fixture.ts`), so the deployment itself is tested too. It covers access control (including admin self-lockout and disabled `grantRole`/`renounceRole`), F1–F3 flows, evidence registration and quality check roles/digests (F4), and F5 holds, recipient snapshots, acknowledgements, closure and permanent withdrawal semantics.
 
-Latest run: **40 passing** (AccessRegistry 10, BatchRegistry 11, CustodyLedger 19). `deploy`, `seed` and `export` were also checked against a fresh `npx hardhat node`.
+Latest integration run: **61 passing** across core and Member 4 contract suites. `deploy`, `seed` and `export` were checked against a fresh `npx hardhat node`. Run `npm run test` and `npm run setup:local` on your own development machine before the team rehearsal.
 
 ## 8. Troubleshooting
 

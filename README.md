@@ -1,6 +1,6 @@
 # BCD Traceability
 
-Blockchain assignment for tracing a chicken batch from a supplier through a distribution centre to restaurants. The team uses MySQL 8.4 for off-chain data and Member 1's Hardhat contracts for batch registration and custody events.
+Blockchain assignment for tracing a chicken batch from a supplier through a distribution centre to restaurants. The team uses MySQL 8.4 for off-chain data, Member 1's Hardhat contracts for batch registration and custody events, and Member 4's evidence and withdrawal contracts.
 
 ## Team workflow
 
@@ -36,7 +36,7 @@ npm.cmd --prefix backend ci
 npm.cmd --prefix frontend ci
 ```
 
-1. Set up [MySQL](#local-mysql-setup) using the starter and all seven migrations.
+1. Set up [MySQL](#local-mysql-setup) using the starter and all eight migrations (001–008).
 2. In a dedicated PowerShell window at the repository root, run `npm.cmd --prefix hardhat run node -- --hostname 127.0.0.1`. Keep it running on port `8545`. In another window, run `npm.cmd --prefix hardhat run setup:local` once on the fresh node to deploy, seed, and export the contracts.
 3. Add the settings below to `frontend/.env.local`. If deployment addresses differ from the checked-in snapshots, add the address entries from `hardhat/exports/frontend.env` to the same file. Use one set of deployment addresses for Next.js and MetaMask.
 
@@ -65,6 +65,7 @@ SOURCE sql/004_create_batch_transfers.sql
 SOURCE sql/005_add_transfer_receipts.sql
 SOURCE sql/006_create_batch_evidence.sql
 SOURCE sql/007_add_transfer_corrections.sql
+SOURCE sql/008_create_evidence_chain_registrations.sql
 ```
 
 These scripts use `bcd_traceability`. To prepare a fresh schema with a different name, apply copies of the scripts with that schema name in the `CREATE DATABASE` and `USE` statements. The starter's final query checks only the original SQL fixture, `CH-001`. Register a fresh lot from the browser for the integrated demo.
@@ -79,12 +80,14 @@ Use a fresh lot such as `CHK-2026-0006` and record the batch ID and transfer IDs
 | Custody and trace | Dispatch 100 to the distribution centre and receive all 100. Send 60 to Restaurant A and 40 to Restaurant B. The batch trace lists both restaurants. |
 | Dispute and correction | Restaurant A receives 60. Restaurant B reports 38 of 40, which shows **Disputed** with no accepted quantity. The sender resolves it at 38 accepted and 2 written off. **Shipments** retains the dispatch, receipt, and correction hashes. |
 | Overdue delivery | Leave a separate transfer in transit past its deadline. Its live status shows **Overdue**. See the [delayed-delivery CLI steps](#list-transfers-and-check-overdue-deliveries). |
-| Evidence and withdrawal | Upload a sample file, verify that the original matches and an edited copy fails, then use Member 4's contracts to register the digest and show one acknowledged and one pending restaurant notice. |
+| Evidence (F4) | Connect an authorised wallet, choose **Document** or **QualityCheck**, upload a sample file in **Quality evidence**, sign the registration, and verify that the original file matches while an edited copy fails. **List confirmed evidence** shows receipt-verified registrations saved to MySQL. |
+| Withdrawal (F5) | As a quality officer, place/release a hold and issue a withdrawal after dispatching to two restaurants. Switch to Restaurant A to acknowledge; the officer then sees one acknowledged and one pending recipient. Restaurant B acknowledges, and the officer closes the notice. Withdrawn stock stays withdrawn. |
 
-The browser registration, shipment, trace, and off-chain evidence checks have passed on the integration branch. The on-chain evidence and withdrawal checks belong to Member 4's integration. Save the demo output and transaction hashes, run a clean team rehearsal, and review PR #4 before merging into `main`.
+The Member 4 contracts, receipt verification, database migration, and browser controls have been added on a separate topic branch. Automated tests and the frontend build have passed; the full browser-to-MySQL rehearsal still needs to be run with the team's local MySQL 8.4 service and MetaMask. Save the demo output and transaction hashes, and open a PR against `codex/group7-integration` for review before merging into `main`.
 
 ```powershell
 npm.cmd --prefix hardhat test
+npm.cmd --prefix backend test
 npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend run build
 ```
@@ -165,14 +168,16 @@ The Next.js routes below call the shared backend modules. The wallet submits tra
 | `POST /api/batches/{lotCode}/transfers` | `confirmTransfer`, `confirmDelivery`, or `confirmCorrection` |
 | `GET /api/batches/{lotCode}/trace` | `readBatchTrace` |
 | `POST /api/batches/{lotCode}/evidence` | `storeBatchEvidence` or `verifyBatchEvidence` |
+| `GET /api/batches/{lotCode}/evidence/confirm` | `listConfirmedEvidence`: evidence entries with verified on-chain receipts |
+| `POST /api/batches/{lotCode}/evidence/confirm` | `confirmEvidenceOnChain`: verify `txHash` and `kind` (`Document` or `QualityCheck`) against the chain, saved file, and batch before writing a confirmation |
 
 The integrated custody states are `InTransit`, `Received`, `Disputed` and `Resolved`. The backend verifies `BatchRegistered`, `TransferCreated`, `ReceiptConfirmed`, `ReceiptDisputed` and `CorrectionRecorded` using the exported ABIs. Contract IDs are decimal strings at the API boundary, and deadlines and dates are Unix seconds.
 
-### Member 4 integration
+### Member 4 integration (F4 and F5)
 
-1. POST a multipart upload with a `file` field to `/api/batches/{lotCode}/evidence`. Use the returned `batchId` and `dataHash` in your evidence contract. MySQL stores the original bytes. To compare a file with the stored record, submit the candidate file and the original `dataHash` to the same endpoint.
-2. Read `GET /api/batches/{lotCode}/trace` for withdrawal targets, including restaurants with deliveries still in transit. Use the wallets returned from the current Hardhat deployment.
-3. Add the evidence and withdrawal contracts to the deployment and export flow. Test the original and edited file, register the digest from the authorised wallet, and show an acknowledged and a pending notification. [Frontend API details](frontend/README.md#evidence-api-handoff)
+1. Member 2's existing multipart evidence upload stores the bytes in `batch_evidence` and returns a `batchId` and SHA-256 `dataHash`. Member 4's **Quality evidence** screen signs `EvidenceRegistry.registerDocument` or `recordQualityCheck`, then sends the successful transaction hash to the `/evidence/confirm` route. That route independently checks the receipt, contract, event, chain ID, original bytes, and batch association before storing the chain reference in `batch_evidence_chain_registrations` (migration 008). If the wallet transaction succeeds but MySQL confirmation fails, use **Retry MySQL receipt verification**.
+2. To verify a file, select its evidence kind and on-chain record ID. The screen asks the blockchain for the original SHA-256 commitment, then compares a selected candidate file through the existing evidence API. A matching digest proves the bytes have not changed; it does **not** prove the certificate's issuer or reported temperature is truthful.
+3. `WithdrawalManager` uses `CustodyLedger.getBatchRecipients` at issuance, including restaurant destinations still in transit or disputed. The quality officer wallet can hold/release stock or issue a permanent withdrawal; the target restaurant wallets acknowledge, and an officer closes the notice only after every recipient has acknowledged. Holds and withdrawals block further dispatch/usage. All withdrawal statuses and acknowledgements are read from the blockchain, not a separate MySQL table. [Frontend walkthrough](frontend/README.md#member-4-evidence-and-withdrawals)
 
 ### Prompt to paste into your agent
 
@@ -181,7 +186,7 @@ I'm Member [1, 2, 3 or 4] in Group 7. Start from codex/group7-integration in
 MilneB21/bcd-ass (draft PR #4). Read the root and frontend READMEs, the
 shared interface spec, and the current Hardhat exports. Use the same
 Hardhat deployment for the backend and MetaMask, and MySQL 8.4 with all
-seven migrations applied.
+eight migrations applied.
 
 Work on my member's part.
 - Member 1: maintain the core contracts and roles. Regenerate the deployment
@@ -203,7 +208,7 @@ branch, and report the tests and setup steps for the team.
 
 Run `npm.cmd --prefix backend run store-evidence -- CHK-2026-0003 "C:\path\to\sample.txt"`. The prototype saves the original bytes in MySQL off-chain, linked to the confirmed batch ID, and returns a SHA-256 `dataHash` that Member 4 can register on chain. It supports files under 16 MiB. Storing identical bytes for the same batch reuses the existing record.
 
-Run `npm.cmd --prefix backend run verify-evidence -- CHK-2026-0003 "C:\path\to\sample.txt" 0xDIGEST`, using the returned digest. Expect `matches: true` for the original and `matches: false` for a changed copy. This command compares file bytes with the saved digest. The on-chain evidence registration is a separate step through Member 4's contract.
+Run `npm.cmd --prefix backend run verify-evidence -- CHK-2026-0003 "C:\path\to\sample.txt" 0xDIGEST`, using the returned digest. Expect `matches: true` for the original and `matches: false` for a changed copy. This command compares file bytes with the saved digest. Use **Quality evidence** in the connected frontend to commit that digest to `EvidenceRegistry`, verify the receipt into MySQL, and compare files with the on-chain commitment.
 
 ## Prepare the submission
 

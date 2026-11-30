@@ -111,8 +111,8 @@ bcd-ass/                       (or implementation_group_7/)
 ├── SETUP.md                   ← this file
 ├── SHARED_INTERFACE_SPEC.md   shared IDs, statuses, functions
 └── hardhat/                   Solidity contracts + Hardhat project
-    ├── contracts/             Roles, AccessRegistry, AccessControlled, BatchRegistry, CustodyLedger
-    ├── test/                  40 tests
+    ├── contracts/             Core contracts, EvidenceRegistry, WithdrawalManager
+    ├── test/                  61 Hardhat contract tests
     ├── scripts/               seed.ts, export-abi.ts
     ├── ignition/modules/      Deployment.ts
     ├── utils/                 constants.ts, hashEvent.ts
@@ -162,10 +162,10 @@ Run these inside `hardhat/`:
 ```powershell
 node -v              # v22.x.x
 npm run compile      # first run downloads solc 0.8.24, then "Compiled ... Solidity files" (or "Nothing to compile")
-npm run test         # expect: 40 passing
+npm run test         # expect: 61 passing
 ```
 
-If you see **40 passing**, your environment is ready.
+If you see **61 passing**, the smart-contract tests are ready. To verify the Member 4 MySQL receipt-checking layer too, run `npm.cmd --prefix backend test` from the repository root (4 tests).
 
 ### Run the local blockchain (two terminals)
 
@@ -254,7 +254,8 @@ When a `frontend/` folder exists, `npm run export` in `hardhat/` also copies the
 - [ ] Git configured with your name and email
 - [ ] `node -v` shows **v22.x**
 - [ ] `npm ci` finished in `hardhat/`
-- [ ] `npm run test` shows **40 passing**
+- [ ] `npm run test` shows **61 passing**
 - [ ] `npm run node` + `npm run setup:local` run without errors
 - [ ] MetaMask has the **Hardhat Local** network (31337) and accounts #0–#7 imported
-- [ ] MySQL 8.4 is running and the Member 2 migrations have been applied to `bcd_traceability`.
+- [ ] MySQL 8.4 is running and migrations 001–008 have been applied to `bcd_traceability`.
+- [ ] Evidence upload and on-chain confirmation work from MetaMask, and Restaurant A/B can acknowledge a withdrawal on the same deployment.

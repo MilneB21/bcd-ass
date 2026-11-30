@@ -6,6 +6,7 @@ import custody from "../abi/custodyLedger.json";
 import deployment from "../abi/deployment.json";
 import { readTrace, TraceResults } from "./chain-trace";
 import { rememberBatchLot } from "./batch-lookup";
+import Member4Workspace from "./member4";
 
 const addresses = {
   access:process.env.NEXT_PUBLIC_ACCESS_REGISTRY_ADDRESS || deployment.contracts.AccessRegistry,
@@ -202,7 +203,7 @@ export default function Wallet() {
   if(session?.role==="RESTAURANT") actions.push("Receive");
   if (["SUPPLIER", "DISTRIBUTION_CENTRE", "QUALITY_OFFICER"].includes(session?.role)) actions.push("Resolve dispute");
   if (session?.role === "TRANSPORTER") actions.push("Update shipment");
-  return <section className="panel wallet"><h2>Local blockchain</h2><p>Connect MetaMask to Hardhat on chain 31337. Batch registration saves your draft and updates MySQL after the transaction is verified.</p>
+  return <><section className="panel wallet"><h2>Local blockchain</h2><p>Connect MetaMask to Hardhat on chain 31337. Batch registration saves your draft and updates MySQL after the transaction is verified.</p>
     {!session ? <button onClick={()=>connect()} disabled={busy}>{busy?"Connecting…":"Connect MetaMask"}</button> : <>
       <div className="wallet-id">
         <strong>{session.org || "Reader"} · {session.role}</strong>
@@ -239,5 +240,7 @@ export default function Wallet() {
     {pendingSync && <button type="button" className="secondary" disabled={busy} onClick={retryTransferSync}>Retry MySQL sync</button>}
     {hash && <p className="wrap">Transaction <code>{hash}</code></p>}
     {result && <TraceResults trace={result}/>}
-  </section>;
+  </section>
+  {session && <Member4Workspace key={session.address} session={session}/>}
+  </>;
 }
