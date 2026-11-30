@@ -1,31 +1,33 @@
 import { readRegistrationDraft } from "./batch-registration.mjs";
 
+class BatchTransferError extends Error { name = "BatchTransferError"; }
+
 export async function readDispatchBatch(database, provider, chainId, lotCode) {
   const batch = await readRegistrationDraft(database, lotCode);
   if (batch.submission_status !== "confirmed" || batch.registration_chain_id !== String(chainId)) {
-    throw new Error("Confirm the batch registration on this Hardhat chain before recording transfers.");
+    throw new BatchTransferError("Confirm the batch registration on this Hardhat chain before recording transfers.");
   }
   if ((await provider.getNetwork()).chainId !== BigInt(chainId)) {
-    throw new Error("Hardhat is on a different chain ID from the deployment export.");
+    throw new BatchTransferError("Hardhat is on a different chain ID from the deployment export.");
   }
 
   const txHash = `0x${batch.registration_tx_hash.toString("hex")}`;
   const registration = await provider.getTransactionReceipt(txHash);
   if (registration?.status !== 1
       || registration.blockHash.slice(2) !== batch.registration_block_hash.toString("hex")) {
-    throw new Error("The saved batch registration is missing from this Hardhat node.");
+    throw new BatchTransferError("The saved batch registration is missing from this Hardhat node.");
   }
   return batch;
 }
 
 export async function confirmTransfer(database, provider, ledger, chainId, lotCode, txHash) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
-    throw new Error("Provide the 0x-prefixed dispatch transaction hash.");
+    throw new BatchTransferError("Provide the 0x-prefixed dispatch transaction hash.");
   }
   const batch = await readDispatchBatch(database, provider, chainId, lotCode);
   const receipt = await provider.getTransactionReceipt(txHash);
   if (receipt?.status !== 1) {
-    throw new Error("The dispatch transaction is missing, pending, or reverted.");
+    throw new BatchTransferError("The dispatch transaction is missing, pending, or reverted.");
   }
 
   const ledgerWallet = (await ledger.getAddress()).toLowerCase();
@@ -37,7 +39,7 @@ export async function confirmTransfer(database, provider, ledger, chainId, lotCo
   if (!event || receipt.to?.toLowerCase() !== ledgerWallet
       || event.batchId.toString() !== batch.on_chain_batch_id
       || event.from.toLowerCase() !== receipt.from.toLowerCase()) {
-    throw new Error("The receipt does not contain a matching TransferCreated event for this batch.");
+    throw new BatchTransferError("The receipt does not contain a matching TransferCreated event for this batch.");
   }
 
   const transferId = event.transferId.toString();
@@ -67,7 +69,7 @@ export async function confirmTransfer(database, provider, ledger, chainId, lotCo
     );
     if (!saved?.dispatch_tx_hash.equals(hashBytes) || !saved.dispatch_block_hash.equals(blockHashBytes)
         || saved.dispatch_log_index !== log.index) {
-      throw new Error("A different dispatch receipt already exists for this transfer.");
+      throw new BatchTransferError("A different dispatch receipt already exists for this transfer.");
     }
     custodyStatus = saved.custody_status;
   }
@@ -89,7 +91,7 @@ export async function confirmTransfer(database, provider, ledger, chainId, lotCo
 
 export async function readSavedTransfer(database, provider, ledger, chainId, lotCode, transferId) {
   if (!/^[1-9][0-9]{0,77}$/.test(transferId)) {
-    throw new Error("Provide the positive transfer ID returned by dispatch.");
+    throw new BatchTransferError("Provide the positive transfer ID returned by dispatch.");
   }
   const batch = await readDispatchBatch(database, provider, chainId, lotCode);
   const ledgerWallet = (await ledger.getAddress()).toLowerCase();
@@ -100,23 +102,23 @@ export async function readSavedTransfer(database, provider, ledger, chainId, lot
      FROM batch_transfers WHERE chain_id = ? AND ledger_wallet = ? AND transfer_id = ? AND batch_id = ?`,
     identity,
   );
-  if (!transfer) throw new Error("Verify the dispatch for this batch and transfer first.");
+  if (!transfer) throw new BatchTransferError("Verify the dispatch for this batch and transfer first.");
 
   const dispatch = await provider.getTransactionReceipt(`0x${transfer.dispatch_tx_hash.toString("hex")}`);
   if (dispatch?.status !== 1 || dispatch.blockHash.slice(2) !== transfer.dispatch_block_hash.toString("hex")) {
-    throw new Error("The saved dispatch receipt is missing from this Hardhat node.");
+    throw new BatchTransferError("The saved dispatch receipt is missing from this Hardhat node.");
   }
   return { transfer, ledgerWallet, identity, batchId: batch.on_chain_batch_id };
 }
 
 export async function confirmDelivery(database, provider, ledger, chainId, lotCode, transferId, txHash) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
-    throw new Error("Provide the 0x-prefixed delivery transaction hash.");
+    throw new BatchTransferError("Provide the 0x-prefixed delivery transaction hash.");
   }
   const saved = await readSavedTransfer(database, provider, ledger, chainId, lotCode, transferId);
   const receipt = await provider.getTransactionReceipt(txHash);
   if (receipt?.status !== 1) {
-    throw new Error("The delivery transaction is missing, pending, or reverted.");
+    throw new BatchTransferError("The delivery transaction is missing, pending, or reverted.");
   }
 
   const topics = ["ReceiptConfirmed", "ReceiptDisputed"].map((name) => ledger.interface.getEvent(name).topicHash);
@@ -133,7 +135,7 @@ export async function confirmDelivery(database, provider, ledger, chainId, lotCo
       || event.receiver.toLowerCase() !== saved.transfer.receiver_wallet.toLowerCase()
       || event.receiver.toLowerCase() !== receipt.from.toLowerCase()
       || (disputed && event.quantityReported >= sent)) {
-    throw new Error("The transaction does not contain a matching receipt signed by this transfer's receiver.");
+    throw new BatchTransferError("The transaction does not contain a matching receipt signed by this transfer's receiver.");
   }
 
   let custodyStatus = disputed ? "Disputed" : "Received";
@@ -159,7 +161,7 @@ export async function confirmDelivery(database, provider, ledger, chainId, lotCo
     const resolved = disputed && previous?.custody_status === "Resolved";
     if ((!resolved && previous?.custody_status !== custodyStatus) || !previous.receipt_tx_hash?.equals(txBytes)
         || !previous.receipt_block_hash?.equals(blockBytes) || previous.receipt_log_index !== log.index) {
-      throw new Error("This transfer already has a different receipt or status.");
+      throw new BatchTransferError("This transfer already has a different receipt or status.");
     }
     custodyStatus = previous.custody_status;
     quantityAccepted = previous.quantity_accepted;
@@ -191,12 +193,12 @@ export async function readSavedCorrection(database, identity) {
 
 export async function confirmCorrection(database, provider, ledger, chainId, lotCode, transferId, txHash) {
   if (!/^0x[0-9a-fA-F]{64}$/.test(txHash)) {
-    throw new Error("Provide the 0x-prefixed correction transaction hash.");
+    throw new BatchTransferError("Provide the 0x-prefixed correction transaction hash.");
   }
   const saved = await readSavedTransfer(database, provider, ledger, chainId, lotCode, transferId);
   const receipt = await provider.getTransactionReceipt(txHash);
   if (receipt?.status !== 1) {
-    throw new Error("The correction transaction is missing, pending, or reverted.");
+    throw new BatchTransferError("The correction transaction is missing, pending, or reverted.");
   }
 
   const topic = ledger.interface.getEvent("CorrectionRecorded").topicHash;
@@ -208,12 +210,12 @@ export async function confirmCorrection(database, provider, ledger, chainId, lot
       || event.transferId.toString() !== transferId || event.batchId.toString() !== saved.batchId
       || event.recordedBy.toLowerCase() !== receipt.from.toLowerCase()
       || event.acceptedQuantity + event.writtenOffQuantity !== BigInt(saved.transfer.quantity_sent)) {
-    throw new Error("The transaction does not contain a matching correction for this transfer.");
+    throw new BatchTransferError("The transaction does not contain a matching correction for this transfer.");
   }
   const disputeHash = `0x${saved.transfer.receipt_tx_hash.toString("hex")}`;
   const dispute = await provider.getTransactionReceipt(disputeHash);
   if (dispute?.status !== 1 || dispute.blockHash.slice(2) !== saved.transfer.receipt_block_hash.toString("hex")) {
-    throw new Error("The saved disputed receipt is missing from this Hardhat node.");
+    throw new BatchTransferError("The saved disputed receipt is missing from this Hardhat node.");
   }
 
   const quantityAccepted = event.acceptedQuantity.toString();
@@ -234,7 +236,7 @@ export async function confirmCorrection(database, provider, ledger, chainId, lot
     const previous = await readSavedCorrection(database, saved.identity);
     if (previous?.custody_status !== "Resolved" || !previous.correction_tx_hash?.equals(txBytes)
         || !previous.correction_block_hash?.equals(blockBytes) || previous.correction_log_index !== log.index) {
-      throw new Error("Save the disputed receipt first, or use the original correction transaction.");
+      throw new BatchTransferError("Save the disputed receipt first, or use the original correction transaction.");
     }
   }
 

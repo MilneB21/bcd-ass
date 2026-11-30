@@ -13,6 +13,7 @@ export default function Home() {
   const [actor, setActor] = useState("supplier");
   const [tab, setTab] = useState("Batches");
   const [showDemoBatches, setShowDemoBatches] = useState(false);
+  const [showDemoShipments, setShowDemoShipments] = useState(false);
   const [query, setQuery] = useState("");
   const [lot, setLot] = useState(null);
   const [form, setForm] = useState(null);
@@ -79,12 +80,12 @@ export default function Home() {
     <header className="topbar"><div className="frame top-inner"><div className="brand"><span aria-hidden="true">F</span>Fieldlog</div><button className="secondary" onClick={() => changeTab("Local blockchain")}>Connect MetaMask</button></div></header>
     <main className="frame">
       <section className="hero"><div><p className="eyebrow">FOOD SUPPLY CHAIN</p><h1>Ingredient traceability</h1><p>Follow ingredient lots from supplier to distribution centre to restaurant.</p></div>
-        {(tab === "Shipments" || (tab === "Batches" && showDemoBatches)) && <label className="role">Browser demo · Switch organisation<select value={actor} onChange={e=>setActor(e.target.value)}>{Object.entries(organisations).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
+        {((tab === "Shipments" && showDemoShipments) || (tab === "Batches" && showDemoBatches)) && <label className="role">Browser demo · Switch organisation<select value={actor} onChange={e=>setActor(e.target.value)}>{Object.entries(organisations).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
       </section>
       <nav aria-label="Workspace" className="tabs">{tabs.map(t=><button key={t} aria-current={tab===t?"page":undefined} onClick={()=>changeTab(t)}>{t}</button>)}</nav>
       {feedback && <p className="notice" role="status">{feedback}</p>}
       {tab==="Local blockchain" && <Wallet/>}
-      {tab==="Batches" && !showDemoBatches && <BatchLookup showDemo={()=>setShowDemoBatches(true)}/>}
+      {tab==="Batches" && !showDemoBatches && <BatchLookup key="batch" showDemo={()=>setShowDemoBatches(true)}/>}
       {tab==="Batches" && showDemoBatches && <section className="panel">
         <div className="section-head"><div><h2>Browser demo batches</h2><p>Find a lot and view its custody history.</p></div><div className="batch-actions"><button className="secondary" onClick={()=>setShowDemoBatches(false)}>Saved batches</button>{actor==="supplier" && <button disabled={!ready} onClick={()=>open("Register batch")}>+ Register batch</button>}</div></div>
         <label className="search">Search batches<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Lot code or ingredient"/></label>
@@ -93,7 +94,8 @@ export default function Home() {
         })}</tbody></table></div> : <p className="empty">No matching batches.</p>}
         {selected && <div className="history"><h3>{selected.id} · Custody history</h3><p>Produced {selected.produced}</p>{shipmentRows(data.transfers.filter(t=>t.batch===selected.id))}</div>}
       </section>}
-      {tab==="Shipments" && <section className="panel"><div className="section-head"><div><h2>Custody transfers</h2><p>Dispatch stock, confirm receipts and resolve shortfalls.</p></div>{canDispatch && <button disabled={!ready} onClick={()=>open("Dispatch")}>+ Dispatch</button>}</div>{shipmentRows(data.transfers)}</section>}
+      {tab==="Shipments" && !showDemoShipments && <BatchLookup key="shipments" shipments showDemo={()=>setShowDemoShipments(true)}/>}
+      {tab==="Shipments" && showDemoShipments && <section className="panel"><div className="section-head"><div><h2>Browser demo shipments</h2><p>Dispatch stock, confirm receipts and resolve shortfalls.</p></div><div className="batch-actions"><button className="secondary" onClick={()=>setShowDemoShipments(false)}>Saved shipments</button>{canDispatch && <button disabled={!ready} onClick={()=>open("Dispatch")}>+ Dispatch</button>}</div></div>{shipmentRows(data.transfers)}</section>}
       {form && <ActionForm {...form} actor={actor} data={data} save={save} close={()=>setForm(null)}/>}
     </main>
   </>;

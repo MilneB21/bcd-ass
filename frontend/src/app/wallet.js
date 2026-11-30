@@ -26,12 +26,17 @@ async function postJson(url, payload) {
   return result;
 }
 
+function transferUrl(lotCode) {
+  return `/api/batches/${encodeURIComponent(lotCode)}/transfers`;
+}
+
 export default function Wallet() {
   const [session,setSession] = useState(null);
   const [message,setMessage] = useState("");
   const [result,setResult] = useState(null);
   const [hash,setHash] = useState("");
   const [busy,setBusy] = useState(false);
+  const [pendingSync, setPendingSync] = useState(null);
   const [task,setTask] = useState("Trace batch");
   const version = useRef(0);
   useEffect(()=>{
@@ -118,6 +123,20 @@ export default function Wallet() {
         return;
       }
       if (f.digest && !isHexString(f.digest.trim(), 32)) throw new Error("Enter the SHA-256 digest as 0x and 64 hex digits.");
+      const transferAction = { Dispatch: "dispatch", Receive: "delivery", "Resolve dispute": "correction" }[task];
+      const transfer = transferAction && transferAction !== "dispatch" ? await session.ledger.getTransfer(f.id) : null;
+      const transferId = transfer?.id.toString();
+      let lotCode;
+      if (transferAction) {
+        lotCode = (await session.batch.getBatch(transfer?.batchId ?? f.id)).lotCode;
+        const response = await fetch(transferUrl(lotCode), { cache: "no-store" });
+        const history = await response.json();
+        if (!response.ok) throw new Error(history.error);
+        if (transfer && !history.transfers.some(saved => saved.transferId === transferId)) {
+          throw new Error("Save this transfer's dispatch receipt to MySQL before recording delivery or correction.");
+        }
+      }
+      if (!current()) return;
       setMessage("Waiting for your wallet signature…");
       let tx;
       if(task==="Dispatch") {
@@ -127,7 +146,6 @@ export default function Wallet() {
         tx = await session.ledger.createTransfer(f.id, f.to.trim(), f.qty, time(f.deadline), f.digest.trim() || ZeroHash, transporter);
       }
       if(task==="Receive") {
-        const transfer=await session.ledger.getTransfer(f.id);
         const counted=BigInt(f.qty);
         if(counted>transfer.quantitySent) throw new Error("Received count exceeds the dispatch quantity.");
         if(counted<transfer.quantitySent && !f.reason.trim()) throw new Error("Explain the quantity difference.");
@@ -137,7 +155,6 @@ export default function Wallet() {
         tx = await session.ledger.updateShipmentStatus(f.id, f.stage, f.note.trim());
       }
       if (task === "Resolve dispute") {
-        const transfer = await session.ledger.getTransfer(f.id);
         const quantity = f.accepted ? BigInt(f.accepted) : transfer.quantityReported;
         const reason = f.reason.trim();
         if (!reason) throw new Error("Enter the reason for the correction.");
@@ -147,13 +164,37 @@ export default function Wallet() {
       if(current()){setHash(tx.hash);setMessage("Submitted · waiting for a block…");}
       const receipt=await tx.wait();
       if(!receipt || receipt.status!==1) throw new Error("Transaction was not confirmed.");
-      const iface=session.ledger.interface;
-      const logs=receipt.logs.map(log=>{try{return iface.parseLog(log);}catch{return null;}});
-      const transfer=logs.find(log=>log?.name==="TransferCreated");
-      const info=transfer?" · Transfer ID "+transfer.args.transferId:"";
-      if(current()) setMessage("Confirmed in block "+receipt.blockNumber+info+". Database sync is not connected.");
+      if (transferAction) {
+        const sync = { lotCode, action: transferAction, txHash: receipt.hash, transferId };
+        if (current()) {
+          setPendingSync(sync);
+          setMessage("Verifying the transfer receipt and updating MySQL…");
+        }
+        const saved = await postJson(transferUrl(lotCode), sync);
+        if (current()) showSavedTransfer(lotCode, saved);
+      } else if (current()) {
+        setMessage(`Shipment stage confirmed on Hardhat in block ${receipt.blockNumber}.`);
+      }
     } catch(err) { if(current()) setMessage(err.code==="ACTION_REJECTED"?"Wallet request declined.":err.shortMessage || err.message); }
     finally { if(current()) setBusy(false); }
+  }
+  function showSavedTransfer(lotCode, saved) {
+    rememberBatchLot(lotCode);
+    setPendingSync(null);
+    setHash(saved.txHash);
+    setMessage(`Transfer #${saved.transferId} · ${saved.custodyStatus} saved in MySQL.`);
+  }
+  async function retryTransferSync() {
+    setBusy(true);
+    setMessage("Verifying the existing transaction…");
+    try {
+      const saved = await postJson(transferUrl(pendingSync.lotCode), pendingSync);
+      showSavedTransfer(pendingSync.lotCode, saved);
+    } catch (error) {
+      setMessage(error.message);
+    } finally {
+      setBusy(false);
+    }
   }
   const actions=["Trace batch"];
   if(session?.role==="SUPPLIER") actions.push("Register batch","Dispatch");
@@ -176,7 +217,7 @@ export default function Wallet() {
           onClick={()=>connect({ changePermissions: true })}>Change connected accounts</button>
       </div>
       <label>Action<select aria-label="Wallet action" disabled={busy} value={task} onChange={e=>{setTask(e.target.value);setResult(null);setHash("");setMessage("");}}>{actions.map(a=><option key={a}>{a}</option>)}</select></label>
-      <form key={task} onSubmit={run}><fieldset disabled={busy}>
+      <form key={task} onSubmit={run}><fieldset disabled={busy || Boolean(pendingSync)}>
         {["Register batch","Trace batch"].includes(task) && <label>Lot code<input name="lot" required defaultValue={task==="Trace batch"?"CHK-2026-0003":""}/></label>}
         {task==="Register batch" && <><label>Product<select name="product"><option value="1">Chicken fillet · case</option><option value="2">Beef patty · case</option><option value="3">Lettuce · kg</option><option value="4">Cheese slice · case</option></select></label><div className="row"><label>Production date<input type="date" name="produced" required/></label><label>Expiry date<input name="expires" type="date" required/></label></div></>}
         {task==="Dispatch" && <><label>Batch ID<input name="id" type="number" min="1" required/></label><label>Recipient wallet<input name="to" required/></label><label>Transporter wallet (optional)<input name="transporter"/></label><label>Expected delivery<input type="datetime-local" name="deadline" required/></label></>}
@@ -195,6 +236,7 @@ export default function Wallet() {
         <button>{busy?"Working…":task==="Trace batch"?"Look up batch":"Review in MetaMask"}</button>
       </fieldset></form></>}
     {message && <p role="status" className="notice">{message}</p>}
+    {pendingSync && <button type="button" className="secondary" disabled={busy} onClick={retryTransferSync}>Retry MySQL sync</button>}
     {hash && <p className="wrap">Transaction <code>{hash}</code></p>}
     {result && <TraceResults trace={result}/>}
   </section>;

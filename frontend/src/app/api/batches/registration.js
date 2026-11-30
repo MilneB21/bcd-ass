@@ -1,6 +1,7 @@
 import { Contract, JsonRpcProvider } from "ethers";
 import deployment from "../../../abi/deployment.json";
 import batchRegistry from "../../../abi/batchRegistry.json";
+import custodyLedger from "../../../abi/custodyLedger.json";
 import { getMysqlPool } from "../../../../../backend/mysql-pool.mjs";
 import { BatchDraftInputError, createBatchDraft, readBatchDraft } from "../../../../../backend/batch-drafts.mjs";
 import {
@@ -9,14 +10,34 @@ import {
 
 let provider;
 
-export async function registrationContext() {
+async function chainContext() {
   provider ??= new JsonRpcProvider(process.env.BCD_RPC_URL || deployment.rpcUrl);
   const chainId = deployment.chainId;
   if ((await provider.getNetwork()).chainId !== BigInt(chainId)) {
     throw new Error("The backend RPC is on a different chain from the deployment.");
   }
+  return { database: getMysqlPool(), provider, chainId };
+}
+
+export async function registrationContext() {
+  const context = await chainContext();
   const address = process.env.NEXT_PUBLIC_BATCH_REGISTRY_ADDRESS || deployment.contracts.BatchRegistry;
-  return { database: getMysqlPool(), registry: new Contract(address, batchRegistry.abi, provider), provider, chainId };
+  return { ...context, registry: new Contract(address, batchRegistry.abi, context.provider) };
+}
+
+export async function custodyContext() {
+  const context = await chainContext();
+  const address = process.env.NEXT_PUBLIC_CUSTODY_LEDGER_ADDRESS || deployment.contracts.CustodyLedger;
+  return { ...context, ledger: new Contract(address, custodyLedger.abi, context.provider) };
+}
+
+export async function requireLotCode(params) {
+  const { lotCode } = await params;
+  const code = lotCode.trim().toUpperCase();
+  if (code.length > 64 || !/^[A-Z0-9]+-[0-9]{4}-[0-9]{4}$/.test(code)) {
+    throw new BatchDraftInputError("Use a lot code like CHK-2026-0006.");
+  }
+  return code;
 }
 
 export async function prepareDraft(context, input) {
@@ -64,12 +85,12 @@ export function registrationError(error) {
   if (error instanceof BatchDraftInputError || error.revert?.name === "ProductNotFound") {
     return Response.json({ error: error.message }, { status: 400 });
   }
-  if (error instanceof BatchRegistrationError) {
+  if (error instanceof BatchRegistrationError || ["BatchTransferError", "BatchEvidenceError"].includes(error.name)) {
     return Response.json({ error: error.message }, { status: 409 });
   }
   if (error.code === "ER_DUP_ENTRY") {
     return Response.json({ error: "This on-chain ID already exists in MySQL. Check that the database belongs to this Hardhat deployment." }, { status: 409 });
   }
-  console.error("Batch registration API failed:", error.code || error.message);
-  return Response.json({ error: "The registration service could not complete the request. Check MySQL and Hardhat." }, { status: 503 });
+  console.error("Batch API failed:", error.code || error.message);
+  return Response.json({ error: "The batch service could not complete the request. Check MySQL and Hardhat." }, { status: 503 });
 }
