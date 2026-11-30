@@ -85,7 +85,7 @@ export function registrationError(error) {
   if (error instanceof BatchDraftInputError || error.revert?.name === "ProductNotFound") {
     return Response.json({ error: error.message }, { status: 400 });
   }
-  if (error instanceof BatchRegistrationError || ["BatchTransferError", "BatchEvidenceError"].includes(error.name)) {
+  if (error instanceof BatchRegistrationError || ["BatchTransferError", "BatchEvidenceError", "EvidenceChainError"].includes(error.name)) {
     return Response.json({ error: error.message }, { status: 409 });
   }
   if (error.code === "ER_DUP_ENTRY") {

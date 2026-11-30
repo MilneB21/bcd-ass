@@ -5,11 +5,11 @@ import { ROLES } from "../utils/constants";
 import { deployCoreFixture } from "./fixture";
 
 describe("AccessRegistry", function () {
-  it("registers the admin and the seven demo organisations with their roles", async function () {
-    const { access, admin, supplier, dc, restaurantA, qualityOfficer, auditor, transporter } =
+  it("registers the admin, seven demo organisations and the withdrawal contract", async function () {
+    const { access, withdrawal, admin, supplier, dc, restaurantA, qualityOfficer, auditor, transporter } =
       await loadFixture(deployCoreFixture);
 
-    expect(await access.read.organisationCount()).to.equal(8n);
+    expect(await access.read.organisationCount()).to.equal(9n);
     expect(await access.read.hasRole([ROLES.ADMIN, admin.account.address])).to.equal(true);
     expect(await access.read.hasRole([ROLES.SUPPLIER, supplier.account.address])).to.equal(true);
     expect(await access.read.hasRole([ROLES.DISTRIBUTION_CENTRE, dc.account.address])).to.equal(true);
@@ -17,6 +17,7 @@ describe("AccessRegistry", function () {
     expect(await access.read.hasRole([ROLES.QUALITY_OFFICER, qualityOfficer.account.address])).to.equal(true);
     expect(await access.read.hasRole([ROLES.AUDITOR, auditor.account.address])).to.equal(true);
     expect(await access.read.hasRole([ROLES.TRANSPORTER, transporter.account.address])).to.equal(true);
+    expect(await access.read.hasRole([ROLES.QUALITY_OFFICER, withdrawal.address])).to.equal(true);
 
     const org = await access.read.getOrganisation([supplier.account.address]);
     expect(org.name).to.equal("Demo Poultry Supplier");
@@ -79,7 +80,7 @@ describe("AccessRegistry", function () {
   it("lists every registered account", async function () {
     const { access, admin, supplier, auditor, transporter } = await loadFixture(deployCoreFixture);
     const accounts = await access.read.getOrganisationAccounts();
-    expect(accounts).to.have.lengthOf(8);
+    expect(accounts).to.have.lengthOf(9); // includes Member 4's authorised contract identity
     expect(accounts[0]).to.equal(getAddress(admin.account.address)); // registered in the constructor
     // the deployment registers the demo organisations in parallel, so only membership is fixed
     for (const w of [supplier, auditor, transporter]) {
@@ -110,11 +111,14 @@ describe("AccessRegistry", function () {
 
   it("grantRole and renounceRole are disabled so organisation records stay in sync", async function () {
     const { access, supplier, outsider } = await loadFixture(deployCoreFixture);
-    await expect(access.write.grantRole([ROLES.SUPPLIER, outsider.account.address])).to.be.rejectedWith(
+    // viem's inferred write type omits these inherited overrides, although
+    // both exist in the ABI and are deliberately exercised at runtime.
+    const inheritedWrites = access.write as any;
+    await expect(inheritedWrites.grantRole([ROLES.SUPPLIER, outsider.account.address])).to.be.rejectedWith(
       "UseRegistryFunctions"
     );
     await expect(
-      access.write.renounceRole([ROLES.SUPPLIER, supplier.account.address], { account: supplier.account })
+      inheritedWrites.renounceRole([ROLES.SUPPLIER, supplier.account.address], { account: supplier.account })
     ).to.be.rejectedWith("UseRegistryFunctions");
     expect(await access.read.hasRole([ROLES.SUPPLIER, outsider.account.address])).to.equal(false);
     expect(await access.read.isActive([supplier.account.address])).to.equal(true);

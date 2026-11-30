@@ -45,7 +45,7 @@ To register a batch, connect a supplier wallet, select **Register batch**, and u
 
 ## Verify browser transfers
 
-Apply all seven backend migrations to the MySQL database you use with the running Hardhat node. If you used the table-copy setup for `bcd_wallet_demo`, apply migrations 004 through 007 to that schema as well.
+Apply all eight backend migrations to the MySQL database you use with the running Hardhat node. If you used the table-copy setup for `bcd_wallet_demo`, apply migrations 004 through 008 to that schema as well (and ensure the evidence migration's parent tables exist).
 
 From **Local blockchain**, sign a dispatch as the supplier, then sign delivery as the distribution centre using the returned transfer ID. For a dispute, sign a receipt with a count below the dispatched quantity and provide a reason. Resolve it as the sender or quality officer. Each action sends its transaction hash to the server for verification and MySQL storage. If that step fails after signing, use **Retry MySQL sync** with the saved transaction.
 
@@ -57,7 +57,31 @@ Open **Shipments** to check the saved rows. The **Browser demo** button opens th
 | `POST /api/batches/{lotCode}/transfers` | Verifies `txHash` for action `dispatch`, `delivery` (including a dispute), or `correction`. Include `transferId` as a decimal string for delivery and correction. |
 | `GET /api/batches/{lotCode}/trace` | Returns the restaurant destinations from Hardhat and their MySQL transfer records |
 
-## Evidence API handoff
+## Member 4 evidence and withdrawals
 
-Member 4 can send a multipart POST to `/api/batches/{lotCode}/evidence` with the file in the `file` field. The response returns the saved batch ID and `dataHash` to register on chain. To verify a candidate file without storing it, send it to the same route and include the original digest in a `dataHash` field. The response contains `matches`.
+Connect MetaMask to the team's local Hardhat network and use **Quality evidence and withdrawals**, which appears beneath **Local blockchain**. The contract snapshots and addresses in `src/abi` must match the currently running node, including `EvidenceRegistry` and `WithdrawalManager`.
+
+### Evidence registration and verification (F4)
+
+1. Register a batch as the supplier and confirm it in MySQL first. Select that lot in **Feature 4 · Quality evidence** with a supplier, transporter, distribution centre, restaurant, or quality officer wallet.
+2. Choose **Document** for a certificate or **QualityCheck** for an inspection file and its reported temperature and pass/fail outcome. Choose the original file and sign. The app first saves the bytes in MySQL, then commits their SHA-256 digest on chain, then verifies the receipt into `batch_evidence_chain_registrations`.
+3. Click **List confirmed evidence** to see record IDs. To check integrity, select the same kind and record ID, choose the original file and **Check file integrity**. Repeat with an edited copy: the first must match and the second must fail. This detects changes in file bytes; it does not authenticate an issuer or independently validate a measurement.
+4. If the blockchain step succeeded but the server/database sync failed, use **Retry MySQL receipt verification** without signing a second transaction.
+
+### Holds, withdrawals and acknowledgements (F5)
+
+1. Dispatch a demo batch to both restaurant addresses before issuing a withdrawal. Either destination can be in transit, received or disputed; the ledger includes all three states in the recipient snapshot.
+2. Connect the quality officer wallet and open **Feature 5 · Product withdrawals**. Enter the lot and reason, optionally place/release a hold, and **Issue withdrawal**. That action permanently marks the batch Withdrawn and emits notices for every known restaurant recipient.
+3. Connect Restaurant A, load the lot, and **Acknowledge withdrawal**. Switch back to the quality officer to confirm A is acknowledged while Restaurant B remains pending.
+4. Connect Restaurant B and acknowledge; switch back to the quality officer and **Close withdrawal**. Closure is disabled until all notified restaurants acknowledge. It never makes the batch Active again.
+
+### Evidence API contract
+
+| Route | Request/response |
+| --- | --- |
+| `POST /api/batches/{lotCode}/evidence` | Multipart `file`: save bytes and return confirmed `batchId` and SHA-256 `dataHash`. For an integrity check, also include `dataHash`: returns `actualHash`, `matches` and `storedEvidenceIntact` without replacing the stored file. |
+| `POST /api/batches/{lotCode}/evidence/confirm` | JSON `{ "txHash": "0x…", "kind": "Document" }` (or `QualityCheck`): checks the real transaction receipt, event, contract, signer, batch and stored file bytes, then persists and returns its confirmed on-chain record ID. |
+| `GET /api/batches/{lotCode}/evidence/confirm` | Lists evidence records with verified receipts for the current chain and contract. |
+
+Run `npm.cmd --prefix backend test` from the repository root for the backend evidence receipt tests, and `npm.cmd --prefix hardhat test` for the Solidity tests. Run the full browser demo with an actual MySQL service and MetaMask before submitting; automated tests do not replace that end-to-end rehearsal.
 
