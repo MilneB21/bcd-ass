@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import deployment from "../abi/deployment.json";
 
@@ -10,7 +11,7 @@ export function rememberBatchLot(lotCode) {
   window.history.replaceState(window.history.state, "", url);
 }
 
-export default function BatchLookup({ showDemo, shipments = false }) {
+export default function BatchLookup({ searchHost, showDemo, shipments = false }) {
   const [query, setQuery] = useState(demoLot);
   const [lookup, setLookup] = useState(null);
   const [result, setResult] = useState(null);
@@ -60,15 +61,17 @@ export default function BatchLookup({ showDemo, shipments = false }) {
   const batch = current?.batch;
   const status = batch?.submissionStatus;
 
-  return <section className="panel" aria-labelledby="batch-title">
+  return <>
+    {batch && <MetricCards batch={batch} shipments={shipments}/>}
+    <section className="panel" aria-labelledby="batch-title">
     <div className="section-head">
       <div><h2 id="batch-title">{shipments ? "Saved custody transfers" : "Batch registry"}</h2><p>{shipments ? "Look up verified transfers by lot code." : "Look up a batch saved in MySQL."}</p></div>
       <button type="button" className="secondary" onClick={showDemo}>Browser demo</button>
     </div>
-    <form className="batch-actions" onSubmit={submit}>
-      <label>Lot code<input type="search" required maxLength={64} value={query} onChange={event => setQuery(event.target.value)} /></label>
+    {searchHost && createPortal(<form className="batch-actions" onSubmit={submit}>
+      <label><span className="sr-only">Lot code</span><input placeholder="Search lot code" type="search" required maxLength={64} value={query} onChange={event => setQuery(event.target.value)} /></label>
       <button type="submit">{shipments ? "Look up transfers" : "Look up batch"}</button>
-    </form>
+    </form>, searchHost)}
     {!current && <p role="status" className="notice">Loading {lookup?.lotCode || query}…</p>}
     {current?.error && <p role="alert" className="notice error">{current.error}</p>}
     {batch && shipments && <ShipmentRows transfers={batch.transfers} />}
@@ -84,7 +87,8 @@ export default function BatchLookup({ showDemo, shipments = false }) {
         </tr></tbody>
       </table>
     </div>}
-  </section>;
+    </section>
+  </>;
 }
 
 function ShipmentRows({ transfers }) {
@@ -110,4 +114,31 @@ function ShipmentRows({ transfers }) {
       </tr>;
     })}</tbody>
   </table></div>;
+}
+
+function MetricCards({ batch, shipments }) {
+  const transfers = batch.transfers ?? [];
+  const total = transfers.length;
+  const done = transfers.filter(t => ["Received", "Resolved"].includes(t.custodyStatus)).length;
+  const active = transfers.filter(t => t.custodyStatus === "InTransit" && !t.isOverdue).length;
+  const attention = transfers.filter(t => t.isOverdue || t.custodyStatus === "Disputed").length;
+  const share = count => total ? count / total * 100 : 0;
+  const items = shipments ? [
+    ["Verified transfers", total, "≡", "var(--info)", share(total)],
+    ["Completed", done, "✓", "var(--brand)", share(done)],
+    ["In transit", active, "→", "var(--info)", share(active)],
+    ["Needs attention", attention, "!", "var(--warning)", share(attention)],
+  ] : [
+    ["On-chain batch ID", batch.onChainBatchId ?? "—", "#", "var(--info)", batch.onChainBatchId == null ? 0 : 100],
+    ["Batch quantity", batch.quantity + " " + (batch.unit === "case" && batch.quantity !== "1" ? "cases" : batch.unit), "▤", "var(--info)"],
+    ["Product ID", batch.productId, "◇", "var(--info)"],
+    ["Submission", batch.submissionStatus.replace(/^./, c => c.toUpperCase()), batch.submissionStatus === "confirmed" ? "✓" : "!", batch.submissionStatus === "confirmed" ? "var(--brand)" : "var(--warning)", batch.submissionStatus === "confirmed" ? 100 : 0],
+  ];
+  return <div className="metrics" aria-label={shipments ? "Transfer summary for this lot" : "Batch summary"}>
+    {items.map(([label, value, icon, color, percent]) => <div className="metric" key={label} style={{ "--accent": color }}>
+      <div className="metric-label">{label}<span className="metric-icon" aria-hidden="true">{icon}</span></div>
+      <strong>{value}</strong>
+      {percent !== undefined && <div className="metric-track" aria-hidden="true"><div className="metric-fill" style={{ width: percent + "%" }}/></div>}
+    </div>)}
+  </div>;
 }
