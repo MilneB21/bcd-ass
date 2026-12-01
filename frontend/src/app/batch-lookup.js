@@ -2,6 +2,17 @@ import { createPortal } from "react-dom";
 import { useEffect, useState } from "react";
 import deployment from "../abi/deployment.json";
 
+const historyKey = "fieldlog-recent-batch-lots-v1";
+
+function readRecentLots() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(historyKey) || "[]");
+    return Array.isArray(saved) ? saved.filter(code => typeof code === "string" && /^[A-Z0-9]+-[0-9]{4}-[0-9]{4}$/.test(code)).slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+
 const demoLot = "CHK-2026-0003";
 const accountNames = new Map(deployment.accounts.map(account => [account.address.toLowerCase(), account.name]));
 
@@ -11,14 +22,16 @@ export function rememberBatchLot(lotCode) {
   window.history.replaceState(window.history.state, "", url);
 }
 
-export default function BatchLookup({ searchHost, showDemo, shipments = false }) {
+export default function BatchLookup({ searchHost, showDemo, shipments = false, children }) {
   const [query, setQuery] = useState(demoLot);
   const [lookup, setLookup] = useState(null);
+  const [recentLots, setRecentLots] = useState([]);
   const [result, setResult] = useState(null);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const lotCode = new URLSearchParams(window.location.search).get("lot") || demoLot;
+      setRecentLots(readRecentLots());
       setQuery(lotCode);
       setLookup({ lotCode });
     });
@@ -38,6 +51,11 @@ export default function BatchLookup({ searchHost, showDemo, shipments = false })
         if (!response.ok) throw new Error(body.error);
         if (!controller.signal.aborted) {
           rememberBatchLot(body.lotCode);
+          if (!shipments) {
+            const updated = [body.lotCode, ...readRecentLots().filter(code => code !== body.lotCode)].slice(0, 8);
+            setRecentLots(updated);
+            try { localStorage.setItem(historyKey, JSON.stringify(updated)); } catch { /* Storage can be unavailable. */ }
+          }
           setResult({ lookup, batch: body });
         }
       } catch (error) {
@@ -54,30 +72,43 @@ export default function BatchLookup({ searchHost, showDemo, shipments = false })
   function submit(event) {
     event.preventDefault();
     const lotCode = query.trim().toUpperCase();
-    if (lotCode) setLookup({ lotCode });
+    if (lotCode) selectLot(lotCode);
+  }
+
+  function selectLot(lotCode) {
+    setQuery(lotCode);
+    setLookup({ lotCode });
   }
 
   const current = lookup && result?.lookup === lookup ? result : null;
   const batch = current?.batch;
   const status = batch?.submissionStatus;
 
-  return <>
+  return <div className={shipments ? undefined : "batch-workspace"}>
+    {!shipments && <aside className="recent-lots" aria-labelledby="recent-lots-title">
+      <h2 id="recent-lots-title">Recent batches</h2>
+      <p>Looked up on this device</p>
+      {recentLots.length ? <ul>{recentLots.map(code => <li key={code}>
+        <button type="button" className="secondary" aria-current={lookup?.lotCode === code ? "true" : undefined} onClick={() => selectLot(code)}>{code}</button>
+      </li>)}</ul> : <p className="recent-empty">Successful lookups will appear here.</p>}
+    </aside>}
+    <div className="batch-detail">
     {batch && <MetricCards batch={batch} shipments={shipments}/>}
     <section className="panel" aria-labelledby="batch-title">
     <div className="section-head">
-      <div><h2 id="batch-title">{shipments ? "Saved custody transfers" : "Batch registry"}</h2><p>{shipments ? "Look up verified transfers by lot code." : "Look up a batch saved in MySQL."}</p></div>
-      <button type="button" className="secondary" onClick={showDemo}>Browser demo</button>
+      <div><h2 id="batch-title">{shipments ? "Saved custody transfers" : "Batch registry"}</h2><p>{shipments ? "Look up verified transfers by lot code." : "View the registration details for a batch."}</p></div>
+      <button type="button" className="secondary" onClick={showDemo}>Demo workspace</button>
     </div>
     {searchHost && createPortal(<form className="batch-actions" onSubmit={submit}>
       <label><span className="sr-only">Lot code</span><input placeholder="Search lot code" type="search" required maxLength={64} value={query} onChange={event => setQuery(event.target.value)} /></label>
-      <button type="submit">{shipments ? "Look up transfers" : "Look up batch"}</button>
+      <button type="submit">{shipments ? "Search transfers" : "Search batches"}</button>
     </form>, searchHost)}
     {!current && <p role="status" className="notice">Loading {lookup?.lotCode || query}…</p>}
     {current?.error && <p role="alert" className="notice error">{current.error}</p>}
     {batch && shipments && <ShipmentRows transfers={batch.transfers} />}
     {batch && !shipments && <div className="table-wrap">
       <table>
-        <thead><tr><th>Lot code</th><th>On-chain batch ID</th><th>Product ID</th><th>Quantity</th><th>Submission status</th></tr></thead>
+        <thead><tr><th>Lot code</th><th>On-chain batch ID</th><th>Product ID</th><th>Quantity</th><th>Registration status</th></tr></thead>
         <tbody><tr>
           <td className="lot">{batch.lotCode}</td>
           <td>{batch.onChainBatchId ?? "—"}</td>
@@ -88,7 +119,9 @@ export default function BatchLookup({ searchHost, showDemo, shipments = false })
       </table>
     </div>}
     </section>
-  </>;
+    {children}
+    </div>
+  </div>;
 }
 
 function ShipmentRows({ transfers }) {
@@ -122,23 +155,21 @@ function MetricCards({ batch, shipments }) {
   const done = transfers.filter(t => ["Received", "Resolved"].includes(t.custodyStatus)).length;
   const active = transfers.filter(t => t.custodyStatus === "InTransit" && !t.isOverdue).length;
   const attention = transfers.filter(t => t.isOverdue || t.custodyStatus === "Disputed").length;
-  const share = count => total ? count / total * 100 : 0;
   const items = shipments ? [
-    ["Verified transfers", total, "≡", "var(--info)", share(total)],
-    ["Completed", done, "✓", "var(--brand)", share(done)],
-    ["In transit", active, "→", "var(--info)", share(active)],
-    ["Needs attention", attention, "!", "var(--warning)", share(attention)],
+    ["Verified transfers", total],
+    ["Completed", done],
+    ["In transit", active],
+    ["Needs attention", attention],
   ] : [
-    ["On-chain batch ID", batch.onChainBatchId ?? "—", "#", "var(--info)", batch.onChainBatchId == null ? 0 : 100],
-    ["Batch quantity", batch.quantity + " " + (batch.unit === "case" && batch.quantity !== "1" ? "cases" : batch.unit), "▤", "var(--info)"],
-    ["Product ID", batch.productId, "◇", "var(--info)"],
-    ["Submission", batch.submissionStatus.replace(/^./, c => c.toUpperCase()), batch.submissionStatus === "confirmed" ? "✓" : "!", batch.submissionStatus === "confirmed" ? "var(--brand)" : "var(--warning)", batch.submissionStatus === "confirmed" ? 100 : 0],
+    ["On-chain batch ID", batch.onChainBatchId ?? "—"],
+    ["Batch quantity", batch.quantity + " " + (batch.unit === "case" && batch.quantity !== "1" ? "cases" : batch.unit)],
+    ["Product ID", batch.productId],
+    ["Registration status", batch.submissionStatus.replace(/^./, c => c.toUpperCase())],
   ];
   return <div className="metrics" aria-label={shipments ? "Transfer summary for this lot" : "Batch summary"}>
-    {items.map(([label, value, icon, color, percent]) => <div className="metric" key={label} style={{ "--accent": color }}>
-      <div className="metric-label">{label}<span className="metric-icon" aria-hidden="true">{icon}</span></div>
+    {items.map(([label, value]) => <div className="metric" key={label}>
+      <div className="metric-label">{label}</div>
       <strong>{value}</strong>
-      {percent !== undefined && <div className="metric-track" aria-hidden="true"><div className="metric-fill" style={{ width: percent + "%" }}/></div>}
     </div>)}
   </div>;
 }

@@ -7,7 +7,7 @@ import BatchLookup from "./batch-lookup";
 import Wallet from "./wallet";
 
 const navIcons = ["M3 7h18v14H3z M7 3h10l4 4H3z M9 11h6", "M3 5h11v12H3z M14 9h4l3 4v4h-7 M7 20h.01 M18 20h.01", "M9 15l6-6 M7 17l-1 1a4 4 0 0 1-6-6l4-4a4 4 0 0 1 6 0 M17 7l1-1a4 4 0 0 1 6 6l-4 4a4 4 0 0 1-6 0"];
-const tabs = ["Batches", "Shipments", "Local blockchain"];
+const tabs = ["Batches", "Shipments", "Blockchain"];
 
 export default function Home() {
   const [data, setData] = useState(seed);
@@ -85,16 +85,16 @@ export default function Home() {
       <nav aria-label="Workspace" className="tabs">{tabs.map((t,i)=><button key={t} aria-current={tab===t?"page":undefined} onClick={()=>changeTab(t)}><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round"><path d={navIcons[i]}/></svg>{t}</button>)}</nav>
       <div className="sidebar-footer">Group 7 · Food supply chain</div>
     </aside>
-    <header className="topbar"><div className="frame top-inner"><span className="top-title">{tab}</span><div className="top-search" ref={setSearchHost}/><button onClick={() => changeTab("Local blockchain")}>Connect MetaMask</button></div></header>
+    <header className="topbar"><div className="frame top-inner"><span className="top-title">{tab}</span><div className="top-search" ref={setSearchHost}/><button onClick={() => changeTab("Blockchain")}>Connect wallet</button></div></header>
     <main className="frame">
       <section className="hero"><div><h1>Ingredient traceability</h1><p>Follow ingredient lots from supplier to distribution centre to restaurant.</p></div>
         {((tab === "Shipments" && showDemoShipments) || (tab === "Batches" && showDemoBatches)) && <label className="role">Browser demo · Switch organisation<select value={actor} onChange={e=>setActor(e.target.value)}>{Object.entries(organisations).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
       </section>
       {feedback && <p className="notice" role="status">{feedback}</p>}
-      {tab==="Local blockchain" && <Wallet/>}
-      {tab==="Batches" && !showDemoBatches && <BatchLookup searchHost={searchHost} key="batch" showDemo={()=>setShowDemoBatches(true)}/>}
+      {tab==="Blockchain" && <Wallet/>}
+      {tab==="Batches" && !showDemoBatches && <BatchLookup searchHost={searchHost} key="batch" showDemo={()=>setShowDemoBatches(true)}><CustodyCheckpoints/></BatchLookup>}
       {tab==="Batches" && showDemoBatches && <section className="panel">
-        <div className="section-head"><div><h2>Browser demo batches</h2><p>Find a lot and view its custody history.</p></div><div className="batch-actions"><button className="secondary" onClick={()=>setShowDemoBatches(false)}>Saved batches</button>{actor==="supplier" && <button disabled={!ready} onClick={()=>open("Register batch")}>+ Register batch</button>}</div></div>
+        <div className="section-head"><div><h2>Browser demo batches</h2><p>Find a lot and view its custody history.</p></div><div className="batch-actions"><button className="secondary" onClick={()=>setShowDemoBatches(false)}>Return to batch records</button>{actor==="supplier" && <button disabled={!ready} onClick={()=>open("Register batch")}>+ Register batch</button>}</div></div>
         <label className="search">Search batches<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Lot code or ingredient"/></label>
         {visible.length ? <div className="table-wrap"><table><thead><tr><th>Lot code</th><th>Ingredient</th><th>Quantity</th><th>Expiry</th><th>Status</th><th>History</th></tr></thead><tbody>{visible.map(b => {
           return <tr key={b.id}><td className="lot">{b.id}</td><td>{b.product}</td><td>{b.quantity} {products[b.product]}</td><td>{b.expires}</td><td><span className="pill received">Active</span></td><td><button className="secondary" onClick={()=>setLot(lot===b.id?null:b.id)}>{lot===b.id?"Hide history":"View history"}</button></td></tr>;
@@ -102,16 +102,19 @@ export default function Home() {
         {selected && <div className="history"><h3>{selected.id} · Custody history</h3><p>Produced {selected.produced}</p>{shipmentRows(data.transfers.filter(t=>t.batch===selected.id))}</div>}
       </section>}
       {tab==="Shipments" && !showDemoShipments && <BatchLookup searchHost={searchHost} key="shipments" shipments showDemo={()=>setShowDemoShipments(true)}/>}
-      {tab==="Shipments" && showDemoShipments && <section className="panel"><div className="section-head"><div><h2>Browser demo shipments</h2><p>Dispatch stock, confirm receipts and resolve shortfalls.</p></div><div className="batch-actions"><button className="secondary" onClick={()=>setShowDemoShipments(false)}>Saved shipments</button>{canDispatch && <button disabled={!ready} onClick={()=>open("Dispatch")}>+ Dispatch</button>}</div></div>{shipmentRows(data.transfers)}</section>}
-      <section className="route-guide" aria-labelledby="route-title">
-        <div><h2 id="route-title">From supplier to restaurant</h2><p>How ingredient custody is recorded.</p></div>
-        <ol className="route-steps">
-          <li><span aria-hidden="true">01</span><div><strong>Supplier</strong><small>Registers the batch and dispatches stock.</small></div></li>
-          <li><span aria-hidden="true">02</span><div><strong>Distribution centre</strong><small>Confirms receipt and dispatches to restaurants.</small></div></li>
-          <li><span aria-hidden="true">03</span><div><strong>Restaurant</strong><small>Confirms the delivered quantity or reports a shortfall.</small></div></li>
-        </ol>
-      </section>
+      {tab==="Shipments" && showDemoShipments && <section className="panel"><div className="section-head"><div><h2>Browser demo shipments</h2><p>Dispatch stock, confirm receipts and resolve shortfalls.</p></div><div className="batch-actions"><button className="secondary" onClick={()=>setShowDemoShipments(false)}>Return to shipment records</button>{canDispatch && <button disabled={!ready} onClick={()=>open("Dispatch")}>+ Dispatch</button>}</div></div>{shipmentRows(data.transfers)}</section>}
       {form && <ActionForm {...form} actor={actor} data={data} save={save} close={()=>setForm(null)}/>}
     </main>
   </div>;
+}
+
+function CustodyCheckpoints() {
+  return <section className="route-guide" aria-labelledby="route-title">
+        <div className="route-heading"><h2 id="route-title">Custody checkpoints</h2><span>Standard workflow</span></div>
+        <ol className="route-steps">
+          <li><span className="route-node" aria-hidden="true"/><div><strong>Supplier</strong><small>Registers the batch and dispatches stock.</small></div></li>
+          <li><span className="route-node" aria-hidden="true"/><div><strong>Distribution centre</strong><small>Confirms receipt and dispatches to restaurants.</small></div></li>
+          <li><span className="route-node" aria-hidden="true"/><div><strong>Restaurant</strong><small>Confirms the delivered quantity or reports a shortfall.</small></div></li>
+        </ol>
+      </section>;
 }
