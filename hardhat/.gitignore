@@ -1,0 +1,12 @@
+node_modules
+.env
+
+# Hardhat build output
+artifacts
+cache
+typechain-types
+coverage
+coverage.json
+
+# Local deployments are recreated by `npm run deploy`
+ignition/deployments/chain-31337

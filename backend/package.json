@@ -1,0 +1,28 @@
+{
+  "name": "bcd-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "read-draft": "node batch-draft-cli.mjs read",
+    "create-draft": "node batch-draft-cli.mjs create",
+    "register-draft": "node batch-draft-cli.mjs register",
+    "confirm-draft": "node batch-draft-cli.mjs confirm",
+    "dispatch-draft": "node batch-draft-cli.mjs dispatch",
+    "dispatch-restaurant": "node batch-draft-cli.mjs dispatch-restaurant",
+    "confirm-transfer": "node batch-draft-cli.mjs confirm-transfer",
+    "receive-transfer": "node batch-draft-cli.mjs receive",
+    "dispute-transfer": "node batch-draft-cli.mjs dispute",
+    "confirm-delivery": "node batch-draft-cli.mjs confirm-delivery",
+    "resolve-transfer": "node batch-draft-cli.mjs resolve",
+    "confirm-correction": "node batch-draft-cli.mjs confirm-correction",
+    "trace-batch": "node batch-draft-cli.mjs trace",
+    "list-transfers": "node batch-draft-cli.mjs list-transfers",
+    "store-evidence": "node batch-draft-cli.mjs store-evidence",
+    "verify-evidence": "node batch-draft-cli.mjs verify-evidence"
+  },
+  "dependencies": {
+    "ethers": "^6.17.0",
+    "mysql2": "^3.24.6"
+  }
+}

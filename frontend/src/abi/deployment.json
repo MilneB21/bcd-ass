@@ -1,0 +1,70 @@
+{
+  "chainId": 31337,
+  "rpcUrl": "http://127.0.0.1:8545",
+  "contracts": {
+    "AccessRegistry": "0x5FbDB2315678afecb367f032d93F642f64180aa3",
+    "BatchRegistry": "0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512",
+    "CustodyLedger": "0x8A791620dd6260079BF849Dc5567aDC3F2FdC318",
+    "EvidenceRegistry": "0x610178dA211FEF7D417bC0e6FeD39F05609AD788",
+    "WithdrawalManager": "0xA51c1fc2f0D1a1b8494Ed1FE312d7C3a78Ed91C0"
+  },
+  "roles": {
+    "ADMIN": "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "SUPPLIER": "0xd1ae8bbdabd60d63e418b84f5ad6f9cba90092c9816d7724d85f0d4e4bea2c60",
+    "DISTRIBUTION_CENTRE": "0x95703adb8741ded92a49635d7ec717fcd393190ec9e900b95d0981bff67b186b",
+    "RESTAURANT": "0xc2cb5479d14cfa18e53b560bfea0d9d05effc64c2108615d5a1b26e7756a206c",
+    "QUALITY_OFFICER": "0xd813b14de3834d24220b93654515e8ec2cfcafd714f7e1875fd1a5023c6cc94a",
+    "AUDITOR": "0x59a1c48e5837ad7a7f3dcedcbe129bf3249ec4fbf651fd4f5e2600ead39fe2f5",
+    "TRANSPORTER": "0xddaa901e2fe3bda354fe0ede2785152d5c109282a613fe024a056a3e66c41bb3"
+  },
+  "accounts": [
+    {
+      "index": 0,
+      "address": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
+      "name": "Administrator",
+      "role": "ADMIN"
+    },
+    {
+      "index": 1,
+      "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "name": "Demo Poultry Supplier (Johor)",
+      "role": "SUPPLIER"
+    },
+    {
+      "index": 2,
+      "address": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      "name": "Demo Distribution Centre (Shah Alam)",
+      "role": "DISTRIBUTION_CENTRE"
+    },
+    {
+      "index": 3,
+      "address": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      "name": "Restaurant A (Bukit Jalil)",
+      "role": "RESTAURANT"
+    },
+    {
+      "index": 4,
+      "address": "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+      "name": "Restaurant B (Puchong)",
+      "role": "RESTAURANT"
+    },
+    {
+      "index": 5,
+      "address": "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      "name": "Quality Officer (Head office)",
+      "role": "QUALITY_OFFICER"
+    },
+    {
+      "index": 6,
+      "address": "0x976EA74026E726554dB657fA54763abd0C3a0aa9",
+      "name": "Auditor (Head office)",
+      "role": "AUDITOR"
+    },
+    {
+      "index": 7,
+      "address": "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
+      "name": "Demo Cold-Chain Logistics (Klang Valley)",
+      "role": "TRANSPORTER"
+    }
+  ]
+}
