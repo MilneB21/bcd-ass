@@ -5,6 +5,7 @@ import registry from "../abi/batchRegistry.json";
 import custody from "../abi/custodyLedger.json";
 import deployment from "../abi/deployment.json";
 import { readTrace, TraceResults } from "./chain-trace";
+import { getTransferAction } from "./transfer-action.mjs";
 import { rememberBatchLot } from "./batch-lookup";
 import Member4Workspace from "./member4";
 
@@ -39,13 +40,21 @@ export default function Wallet() {
   const [busy,setBusy] = useState(false);
   const [pendingSync, setPendingSync] = useState(null);
   const [task,setTask] = useState("Trace batch");
+  const [traceLot, setTraceLot] = useState("CHK-2026-0001");
+  const [selectedTransfer, setSelectedTransfer] = useState(null);
+  const [receivedQuantity, setReceivedQuantity] = useState("");
+  const transferInput = useRef(null);
   const version = useRef(0);
+  useEffect(() => {
+    if (selectedTransfer) transferInput.current?.focus();
+  }, [selectedTransfer]);
   useEffect(()=>{
     const wallet = window.ethereum;
     function invalidate() { version.current++; }
     function reset() {
       invalidate();
       setSession(null); setResult(null); setHash(""); setBusy(false); setTask("Trace batch");
+      setSelectedTransfer(null); setReceivedQuantity("");
       setMessage("Wallet context changed. Connect to read the current account.");
     }
     wallet?.on?.("accountsChanged",reset); wallet?.on?.("chainChanged",reset);
@@ -78,9 +87,18 @@ export default function Wallet() {
       if (version.current === token) {
         setSession({address,accounts,role,org:org.name, batch:new Contract(addresses.batch,registry.abi,signer),ledger:new Contract(addresses.ledger,custody.abi,signer)});
         setTask("Trace batch"); setResult(null); setHash("");
+        setSelectedTransfer(null); setReceivedQuantity("");
       }
     } catch(e) { if (version.current === token) setMessage(e.shortMessage || e.message); }
     finally { if (version.current === token) setBusy(false); }
+  }
+  function chooseTask(action, transfer = null) {
+    setTask(action);
+    setSelectedTransfer(transfer);
+    setReceivedQuantity("");
+    setResult(null);
+    setHash("");
+    setMessage("");
   }
   async function run(e) {
     e.preventDefault();
@@ -91,7 +109,10 @@ export default function Wallet() {
     try {
       if (task==="Trace batch") {
         const trace = await readTrace(session.batch, session.ledger, f.lot.trim().toUpperCase());
-        if (current()) setResult(trace);
+        if (current()) {
+          setResult(trace);
+          setTraceLot(trace.lot);
+        }
         return;
       }
       if (task === "Register batch") {
@@ -126,6 +147,11 @@ export default function Wallet() {
       if (f.digest && !isHexString(f.digest.trim(), 32)) throw new Error("Enter the SHA-256 digest as 0x and 64 hex digits.");
       const transferAction = { Dispatch: "dispatch", Receive: "delivery", "Resolve dispute": "correction" }[task];
       const transfer = transferAction && transferAction !== "dispatch" ? await session.ledger.getTransfer(f.id) : null;
+      // A traced row can go stale while another wallet updates the transfer.
+      if (transfer && getTransferAction(session, transfer) !== task) {
+        const action = task === "Receive" ? "receive this transfer" : "resolve this dispute";
+        throw new Error(`This wallet cannot ${action} in its current state. Trace the batch again to refresh its status.`);
+      }
       const transferId = transfer?.id.toString();
       let lotCode;
       if (transferAction) {
@@ -203,6 +229,9 @@ export default function Wallet() {
   if(session?.role==="RESTAURANT") actions.push("Receive");
   if (["SUPPLIER", "DISTRIBUTION_CENTRE", "QUALITY_OFFICER"].includes(session?.role)) actions.push("Resolve dispute");
   if (session?.role === "TRANSPORTER") actions.push("Update shipment");
+  if (selectedTransfer && !actions.includes(task)) actions.push(task);
+  const reportingShortage = task === "Receive" && selectedTransfer && /^\d+$/.test(receivedQuantity)
+    && BigInt(receivedQuantity) < selectedTransfer.contractTransfer.quantitySent;
   return <><section className="panel wallet"><h2>Local blockchain</h2><p>Connect MetaMask to Hardhat on chain 31337. Batch registration saves your draft and updates MySQL after the transaction is verified.</p>
     {!session ? <button onClick={()=>connect()} disabled={busy}>{busy?"Connecting…":"Connect MetaMask"}</button> : <>
       <div className="wallet-id">
@@ -217,29 +246,31 @@ export default function Wallet() {
         <button type="button" className="secondary" disabled={busy}
           onClick={()=>connect({ changePermissions: true })}>Change connected accounts</button>
       </div>
-      <label>Action<select aria-label="Wallet action" disabled={busy} value={task} onChange={e=>{setTask(e.target.value);setResult(null);setHash("");setMessage("");}}>{actions.map(a=><option key={a}>{a}</option>)}</select></label>
+      <label>Action<select aria-label="Wallet action" disabled={busy} value={task} onChange={e=>chooseTask(e.target.value)}>{actions.map(a=><option key={a}>{a}</option>)}</select></label>
       <form key={task} onSubmit={run}><fieldset disabled={busy || Boolean(pendingSync)}>
-        {["Register batch","Trace batch"].includes(task) && <label>Lot code<input name="lot" required defaultValue={task==="Trace batch"?"CHK-2026-0003":""}/></label>}
+        {["Register batch","Trace batch"].includes(task) && <label>Lot code<input name="lot" required defaultValue={task==="Trace batch"?traceLot:""}/></label>}
         {task==="Register batch" && <><label>Product<select name="product"><option value="1">Chicken fillet · case</option><option value="2">Beef patty · case</option><option value="3">Lettuce · kg</option><option value="4">Cheese slice · case</option></select></label><div className="row"><label>Production date<input type="date" name="produced" required/></label><label>Expiry date<input name="expires" type="date" required/></label></div></>}
         {task==="Dispatch" && <><label>Batch ID<input name="id" type="number" min="1" required/></label><label>Recipient wallet<input name="to" required/></label><label>Transporter wallet (optional)<input name="transporter"/></label><label>Expected delivery<input type="datetime-local" name="deadline" required/></label></>}
-        {["Receive", "Update shipment", "Resolve dispute"].includes(task) && <label>Transfer ID<input name="id" type="number" min="1" required/></label>}
-        {["Register batch", "Dispatch", "Receive"].includes(task) && <label>{task==="Receive"?"Actual received quantity":"Quantity"}<input name="qty" type="number" min={task==="Receive"?0:1} step="1" required/></label>}
+        {selectedTransfer && <p>{traceLot} · {selectedTransfer.from} → {selectedTransfer.to} · {selectedTransfer.sent} sent{task === "Resolve dispute" && ` · ${selectedTransfer.reported} reported`}</p>}
+        {["Receive", "Update shipment", "Resolve dispute"].includes(task) && <label>Transfer ID<input name="id" type="number" min="1" defaultValue={selectedTransfer?.id} readOnly={Boolean(selectedTransfer)} required/></label>}
+        {task === "Receive" ? <label>Actual received quantity<input ref={transferInput} name="qty" type="number" min="0" max={selectedTransfer?.sent} step="1" value={receivedQuantity} onChange={event=>setReceivedQuantity(event.target.value)} required/></label> :
+          ["Register batch", "Dispatch"].includes(task) && <label>Quantity<input name="qty" type="number" min="1" step="1" required/></label>}
         {task==="Dispatch" && <label>Delivery note SHA-256 (optional)<input name="digest" placeholder="0x…"/></label>}
-        {task==="Receive" && <label>Reason if short<input name="reason"/></label>}
+        {task==="Receive" && <label>Reason if short<input name="reason" required={Boolean(reportingShortage)}/></label>}
         {task === "Update shipment" && <>
           <label>Shipment stage<select name="stage"><option value="1">Picked up</option><option value="2">On the way</option><option value="3">Arrived</option></select></label>
           <label>Note (optional)<input name="note"/></label>
         </>}
         {task === "Resolve dispute" && <>
           {session.role === "QUALITY_OFFICER" && <label>Accepted quantity (leave blank to use the reported quantity)<input name="accepted" type="number" min="0" step="1"/></label>}
-          <label>Reason<input name="reason" required/></label>
+          <label>Reason<input ref={transferInput} name="reason" required/></label>
         </>}
-        <button>{busy?"Working…":task==="Trace batch"?"Look up batch":"Review in MetaMask"}</button>
+        <button>{busy?"Working…":task==="Trace batch"?"Look up batch":reportingShortage?"Report shortage in MetaMask":"Review in MetaMask"}</button>
       </fieldset></form></>}
     {message && <p role="status" className="notice">{message}</p>}
     {pendingSync && <button type="button" className="secondary" disabled={busy} onClick={retryTransferSync}>Retry MySQL sync</button>}
     {hash && <p className="wrap">Transaction <code>{hash}</code></p>}
-    {result && <TraceResults trace={result}/>}
+    {result && session && <TraceResults trace={result} session={session} onTransferAction={chooseTask} actionsDisabled={busy || Boolean(pendingSync)}/>}
   </section>
   {session && <Member4Workspace key={session.address} session={session}/>}
   </>;

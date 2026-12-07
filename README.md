@@ -4,7 +4,7 @@ Blockchain assignment for tracing a chicken batch from a supplier through a dist
 
 ## Team workflow
 
-Use `codex/group7-integration` as the shared development branch. [Draft PR #4](https://github.com/MilneB21/bcd-ass/pull/4) brings the contracts, backend, frontend, and setup docs together for review against `main`.
+Use `main` to run the current project. Coordinate shared development on `codex/group7-integration` and bring in the latest changes from `main` before starting new work there.
 
 | Member | Owns | Handoff |
 | --- | --- | --- |
@@ -26,10 +26,10 @@ Include the setup changes and test results in each PR. Use migrations for schema
 
 ## Run the integrated app
 
-For a new checkout, clone the integration branch. For an existing checkout, switch to `codex/group7-integration` and pull its latest commits.
+For a new checkout, clone `main`. For an existing checkout, switch to `main` and pull its latest commits.
 
 ```powershell
-git clone --branch codex/group7-integration https://github.com/MilneB21/bcd-ass.git
+git clone --branch main https://github.com/MilneB21/bcd-ass.git
 Set-Location bcd-ass
 npm.cmd --prefix hardhat ci
 npm.cmd --prefix backend ci
@@ -78,12 +78,12 @@ Use a fresh lot such as `CHK-2026-0006` and record the batch ID and transfer IDs
 | --- | --- |
 | Batch registration | Sign as the supplier and register 100 cases of chicken fillet. **Batches** shows **Confirmed** after refresh. |
 | Custody and trace | Dispatch 100 to the distribution centre and receive all 100. Send 60 to Restaurant A and 40 to Restaurant B. The batch trace lists both restaurants. |
-| Dispute and correction | Restaurant A receives 60. Restaurant B reports 38 of 40, which shows **Disputed** with no accepted quantity. The sender resolves it at 38 accepted and 2 written off. **Shipments** retains the dispatch, receipt, and correction hashes. |
+| Dispute and correction | Trace the lot with the receiving wallet selected, then choose **Receive** from its transfer row. Restaurant A receives 60. Restaurant B reports 38 of 40 and enters a reason. Switch to the sender, trace the lot again, and choose **Resolve dispute** to accept 38 and write off 2. **Shipments** retains the dispatch, receipt, and correction hashes. |
 | Overdue delivery | Leave a separate transfer in transit past its deadline. Its live status shows **Overdue**. See the [delayed-delivery CLI steps](#list-transfers-and-check-overdue-deliveries). |
 | Evidence (F4) | Connect an authorised wallet, choose **Document** or **QualityCheck**, upload a sample file in **Quality evidence**, sign the registration, and verify that the original file matches while an edited copy fails. **List confirmed evidence** shows receipt-verified registrations saved to MySQL. |
 | Withdrawal (F5) | As a quality officer, place/release a hold and issue a withdrawal after dispatching to two restaurants. Switch to Restaurant A to acknowledge; the officer then sees one acknowledged and one pending recipient. Restaurant B acknowledges, and the officer closes the notice. Withdrawn stock stays withdrawn. |
 
-The Member 4 contracts, receipt verification, database migration, and browser controls have been added on a separate topic branch. Automated tests and the frontend build have passed; the full browser-to-MySQL rehearsal still needs to be run with the team's local MySQL 8.4 service and MetaMask. Save the demo output and transaction hashes, and open a PR against `codex/group7-integration` for review before merging into `main`.
+Run the full browser-to-MySQL rehearsal with the team's local MySQL 8.4 service and MetaMask. Save the demo output and transaction hashes.
 
 ```powershell
 npm.cmd --prefix hardhat test
@@ -182,8 +182,8 @@ The integrated custody states are `InTransit`, `Received`, `Disputed` and `Resol
 ### Prompt to paste into your agent
 
 ```text
-I'm Member [1, 2, 3 or 4] in Group 7. Start from codex/group7-integration in
-MilneB21/bcd-ass (draft PR #4). Read the root and frontend READMEs, the
+I'm Member [1, 2, 3 or 4] in Group 7. Check main and codex/group7-integration
+in MilneB21/bcd-ass. Read the root and frontend READMEs, the
 shared interface spec, and the current Hardhat exports. Use the same
 Hardhat deployment for the backend and MetaMask, and MySQL 8.4 with all
 eight migrations applied.

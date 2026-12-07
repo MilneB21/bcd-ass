@@ -98,7 +98,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 ```powershell
 cd "D:\Year 3\BCD"          # any folder you like
-git clone --branch codex/group7-integration https://github.com/MilneB21/bcd-ass.git
+git clone --branch main https://github.com/MilneB21/bcd-ass.git
 cd bcd-ass
 ```
 

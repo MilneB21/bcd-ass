@@ -207,13 +207,18 @@ function WithdrawalPanel({ session, contract }) {
   async function loadNotice(code = lotCode(lot)) {
     const batchId = await batchIdFor(session, code);
     const batch = await session.batch.getBatch(batchId);
-    setBatchState(["Active", "On hold", "Withdrawn"][Number(batch.status)]);
+    const status = ["Active", "On hold", "Withdrawn"][Number(batch.status)];
     const id = await contract.withdrawalIdByBatch(batchId);
-    if (id === 0n) { setNotice(null); return; }
+    if (id === 0n) {
+      setBatchState(status);
+      setNotice(null);
+      return;
+    }
     const [detail, recipients, pending, myAcknowledgement] = await Promise.all([
       contract.getWithdrawal(id), contract.getWithdrawalRecipients(id), contract.getPendingRecipients(id),
       contract.acknowledgedAt(id, session.address),
     ]);
+    setBatchState(status);
     setNotice({
       id, batchId, reason: detail.reason, issuedAt: detail.issuedAt, closedAt: detail.closedAt,
       recipients, pending, acknowledgedCount: detail.acknowledgedCount,
@@ -223,10 +228,20 @@ function WithdrawalPanel({ session, contract }) {
   }
 
   async function refresh() {
-    setBusy(true); setMessage("");
+    setBusy(true); setMessage(""); setBatchState(null); setNotice(null); setTxHash("");
     try { await loadNotice(); }
     catch (error) { setMessage(errorText(error)); }
     finally { setBusy(false); }
+  }
+
+  function changeLot(event) {
+    setLot(event.target.value);
+    // Status and acknowledgement buttons belong to the last loaded lot.
+    setBatchState(null);
+    setNotice(null);
+    setReason("");
+    setMessage("");
+    setTxHash("");
   }
 
   async function act(kind) {
@@ -256,14 +271,14 @@ function WithdrawalPanel({ session, contract }) {
 
   return <section className="member4-panel">
     <div className="section-head"><div><h3>Feature 5 · Product withdrawals</h3><p>Notices include restaurants with received, disputed and in-transit stock.</p></div></div>
-    <div className="row"><label>Ingredient lot code<input value={lot} onChange={(e) => setLot(e.target.value)} placeholder="CHK-2026-0006"/></label>
+    <div className="row"><label>Ingredient lot code<input value={lot} onChange={changeLot} disabled={busy} placeholder="CHK-2026-0006"/></label>
       <div className="member4-refresh"><button type="button" className="secondary" onClick={refresh} disabled={busy}>Load current status</button></div></div>
     {batchState && <p className="notice">Batch status: <strong>{batchState}</strong></p>}
     {isOfficer && <div className="member4-subform">
       <label>Quality officer reason<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Supplier recall or inspection finding"/></label>
-      <div className="member4-buttons"><button type="button" className="secondary" disabled={busy} onClick={() => act("hold")}>Place hold</button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => act("release")}>Release hold</button>
-        <button type="button" disabled={busy} onClick={() => act("issue")}>Issue withdrawal</button></div>
+      <div className="member4-buttons"><button type="button" className="secondary" disabled={busy || batchState !== "Active"} onClick={() => act("hold")}>Place hold</button>
+        <button type="button" className="secondary" disabled={busy || batchState !== "On hold"} onClick={() => act("release")}>Release hold</button>
+        <button type="button" disabled={busy || !batchState || Boolean(notice)} onClick={() => act("issue")}>Issue withdrawal</button></div>
     </div>}
     {notice && <div className="member4-subform">
       <h3>Withdrawal #{String(notice.id)}</h3>

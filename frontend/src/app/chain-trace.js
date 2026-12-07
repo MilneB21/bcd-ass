@@ -1,4 +1,5 @@
 import deployment from "../abi/deployment.json";
+import { getTransferAction } from "./transfer-action.mjs";
 
 const stages = ["Awaiting pickup", "Picked up", "On the way", "Arrived"];
 const statuses = ["In transit", "Received", "Disputed", "Resolved"];
@@ -30,6 +31,7 @@ export async function readTrace(registry, ledger, lotCode) {
     const overdue = transfer.status === 0n && await ledger.isOverdue(transferId);
     return {
       id: String(transferId),
+      contractTransfer: transfer,
       from: organisation(transfer.from),
       to: organisation(transfer.to),
       sent: String(transfer.quantitySent),
@@ -50,7 +52,7 @@ export async function readTrace(registry, ledger, lotCode) {
   };
 }
 
-export function TraceResults({ trace }) {
+export function TraceResults({ trace, session, onTransferAction, actionsDisabled }) {
   return <div className="history">
     <h3>{trace.lot} · Batch #{trace.id}</h3>
     <p>{trace.product} · {trace.quantity} {trace.unit}</p>
@@ -59,8 +61,10 @@ export function TraceResults({ trace }) {
     <p><strong>Custody transfers</strong></p>
     {!trace.transfers.length ? <p>No transfers recorded on this chain.</p> :
       <div className="table-wrap"><table>
-        <thead><tr><th>Transfer</th><th>Route</th><th>Sent / reported / accepted</th><th>Expected delivery</th><th>Status</th></tr></thead>
-        <tbody>{trace.transfers.map(transfer => <tr key={transfer.id}>
+        <thead><tr><th>Transfer</th><th>Route</th><th>Sent / reported / accepted</th><th>Expected delivery</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>{trace.transfers.map(transfer => {
+          const action = getTransferAction(session, transfer.contractTransfer);
+          return <tr key={transfer.id}>
           <td>#{transfer.id}<details><summary>Transaction hashes</summary>
             {transfer.dispatchHash && <small>Dispatch <code>{transfer.dispatchHash}</code></small>}
             {transfer.receiptHash && <small>Receipt <code>{transfer.receiptHash}</code></small>}
@@ -70,7 +74,9 @@ export function TraceResults({ trace }) {
           <td>{transfer.sent} / {transfer.reported} / {transfer.accepted}</td>
           <td>{transfer.expectedBy}</td>
           <td><span className={"pill " + transfer.status.toLowerCase().replaceAll(" ", "-")}>{transfer.status}</span>{transfer.stage && <small>{transfer.stage}</small>}</td>
-        </tr>)}</tbody>
+          <td>{action && <button type="button" className="secondary" disabled={actionsDisabled} onClick={() => onTransferAction(action, transfer)}>{action}</button>}</td>
+        </tr>;
+        })}</tbody>
       </table></div>}
   </div>;
 }
