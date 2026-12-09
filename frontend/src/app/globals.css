@@ -191,3 +191,52 @@ body {
   border-color:#f9d6e8;
 }
 :is(.sidebar,.topbar) :is(button,input):focus-visible { outline:2px solid #f4a7cd; outline-offset:3px; }
+
+/* Wallet sign-in and workspace session controls. */
+.wallet-login {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+.login-card { width: min(100%, 440px); margin: 0; padding: 32px; }
+.login-card h1 { font-size: 26px; margin: 24px 0 8px; }
+.login-card > p { color: var(--muted); }
+.login-card > button { display: block; width: 100%; margin: 24px 0 12px; }
+.login-card > small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.login-card > .error { color: var(--danger); }
+.session-controls { grid-column: 3; grid-row: 1; justify-self: end; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.session-controls span { overflow-wrap: anywhere; font-size: 13px; font-weight: 650; }
+.topbar .session-controls button { color: #3b1930; background: #fff7fb; border-color: #ebd8e2; border-radius: 9999px; white-space: nowrap; }
+.topbar .session-controls button:not(:disabled):hover { background: #f9d6e8; }
+@media (max-width: 1000px) { .session-controls { grid-column: 2; justify-content: flex-end; } }
+.session-controls select { width:auto; min-width:0; padding:7px 9px; font-size:12px; }
+
+/* Role workspaces and administrator records. */
+.workspace-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.workspace-action { display: grid; gap: 8px; text-align: left; padding: 22px; min-height: 110px; }
+.workspace-action strong { font-size: 16px; }
+.workspace-action span { color: var(--muted); font-weight: 400; font-size: 13px; }
+.role-workspace .section-head { align-items: flex-start; }
+.admin-workspace .panel > h2 { margin-bottom: 16px; }
+.admin-workspace fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.admin-workspace form button { margin-top: 12px; }
+@media (max-width: 640px) { .workspace-actions { grid-template-columns: 1fr; } }
+
+/* Expandable role navigation and dedicated action pages. */
+.sidebar .tabs { min-height: 0; align-content: start; }
+.nav-group { min-width: 0; }
+.sidebar .nav-group-toggle { width: 100%; }
+.nav-group-toggle > span { flex: 1; }
+.nav-chevron { transition: transform 200ms; }
+.nav-group-toggle[aria-expanded="true"] .nav-chevron { transform: rotate(180deg); }
+.sidebar .nav-group-toggle[data-active="true"] { background: #30232f; color: #f4aacd; border-color: #6f4b63; }
+.operation-submenu { list-style: none; display: grid; gap: 4px; padding: 6px 0 4px 16px; margin: 6px 0 4px 20px; border-left: 1px solid #65485c; }
+.operation-submenu[hidden] { display: none; }
+.sidebar .operation-submenu button { width: 100%; white-space: normal; font-size: 13px; font-weight: 500; padding: 9px 12px; border-radius: 9px; }
+.sidebar .operation-submenu button[aria-current="page"] { font-weight: 650; border-left-width: 3px; padding-left: 10px; }
+@media (max-width: 720px) {
+  .sidebar .tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: visible; }
+  .sidebar .nav-group { grid-column: 1 / -1; }
+  .operation-submenu { margin-left: 17px; }
+}

@@ -1,20 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { BrowserProvider, Contract, getAddress, isHexString, ZeroAddress, ZeroHash, isAddress } from "ethers";
-import access from "../abi/accessRegistry.json";
-import registry from "../abi/batchRegistry.json";
-import custody from "../abi/custodyLedger.json";
-import deployment from "../abi/deployment.json";
+import { isHexString, ZeroAddress, ZeroHash, isAddress } from "ethers";
 import { readTrace, TraceResults } from "./chain-trace";
 import { rememberBatchLot } from "./batch-lookup";
-import Member4Workspace from "./member4";
+import { workspaceFor } from "./role-workspace";
 
-const addresses = {
-  access:process.env.NEXT_PUBLIC_ACCESS_REGISTRY_ADDRESS || deployment.contracts.AccessRegistry,
-  batch:process.env.NEXT_PUBLIC_BATCH_REGISTRY_ADDRESS || deployment.contracts.BatchRegistry,
-  ledger:process.env.NEXT_PUBLIC_CUSTODY_LEDGER_ADDRESS || deployment.contracts.CustodyLedger,
-};
 const time = date => Math.floor(new Date(date).getTime()/1000);
-const accountNames = new Map(deployment.accounts.map(account => [account.address.toLowerCase(), account.name]));
 
 async function postJson(url, payload) {
   const response = await fetch(url, {
@@ -31,57 +21,61 @@ function transferUrl(lotCode) {
   return `/api/batches/${encodeURIComponent(lotCode)}/transfers`;
 }
 
-export default function Wallet() {
-  const [session,setSession] = useState(null);
+function walletError(error, session) {
+  if (error.code === "ACTION_REJECTED" || Number(error.code) === 4001) return "Wallet request declined.";
+  const data = error.data || error.info?.error?.data?.data || error.info?.error?.data;
+  let decoded = error.revert;
+  for (const contract of [session.ledger, session.batch, session.access]) {
+    if (decoded) break;
+    try { decoded = contract.interface.parseError(data); } catch { /* Try the other contract's errors. */ }
+  }
+  const args = Array.from(decoded?.args || []);
+  const messages = {
+    BatchNotFound: `Batch #${args[0]} does not exist. Use the on-chain batch ID shown in Batches.`,
+    TransferNotFound: `Transfer #${args[0]} does not exist. Check the transfer ID in Shipments.`,
+    InsufficientBalance: `Insufficient stock. Available ${args[0]}, requested ${args[1]}.`,
+    InvalidDeadline: "Choose an expected delivery time in the future.",
+    WrongStatus: `This shipment is ${["In transit", "Received", "Disputed", "Resolved"][Number(args[0])] || "in a different state"}. The selected operation is unavailable in its current state.`,
+    NotReceiver: "Switch to the wallet of this shipment's recipient to record receipt.",
+    NotSenderOrQualityOfficer: "Switch to the shipment's sender or a quality officer to resolve this dispute.",
+    NotTransporter: "Only the assigned transporter can update this shipment's progress.",
+    InvalidRoute: "Choose a registered distribution centre for supplier deliveries, or a restaurant for distribution centre deliveries.",
+    BatchNotActive: "This batch is on hold or withdrawn. Check its current status before continuing.",
+    NotOverdue: "Delayed and missing reports are available after the expected delivery time has passed.",
+  };
+  return messages[decoded?.name] || error.shortMessage || error.message;
+}
+
+export default function Wallet({ session, initialTask, onBusyChange }) {
+  const actions = workspaceFor(session.role).actions;
   const [message,setMessage] = useState("");
   const [result,setResult] = useState(null);
   const [hash,setHash] = useState("");
   const [busy,setBusy] = useState(false);
   const [pendingSync, setPendingSync] = useState(null);
-  const [task,setTask] = useState("Trace batch");
+  const task = initialTask && actions.includes(initialTask) ? initialTask : actions[0];
+  const [catalogue, setCatalogue] = useState([]);
+  const [catalogueError, setCatalogueError] = useState("");
   const version = useRef(0);
-  useEffect(()=>{
-    const wallet = window.ethereum;
-    function invalidate() { version.current++; }
-    function reset() {
-      invalidate();
-      setSession(null); setResult(null); setHash(""); setBusy(false); setTask("Trace batch");
-      setMessage("Wallet context changed. Connect to read the current account.");
+  useEffect(() => () => { version.current++; }, []);
+  useEffect(() => {
+    onBusyChange?.(busy || Boolean(pendingSync));
+    return () => onBusyChange?.(false);
+  }, [busy, pendingSync, onBusyChange]);
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      try {
+        const count = Number(await session.batch.productCount());
+        const entries = await Promise.all(Array.from({ length: count }, (_, index) => session.batch.getProduct(index + 1)));
+        if (!cancelled) setCatalogue(entries.map(product => ({ id: String(product.id), name: product.name, unit: product.unit })));
+      } catch (error) {
+        if (!cancelled) setCatalogueError(error.shortMessage || error.message);
+      }
     }
-    wallet?.on?.("accountsChanged",reset); wallet?.on?.("chainChanged",reset);
-    return ()=>{invalidate(); wallet?.removeListener?.("accountsChanged",reset); wallet?.removeListener?.("chainChanged",reset);};
-  },[]);
-  async function connect({ changePermissions = false, selectedAddress } = {}) {
-    setMessage(""); setBusy(true);
-    let token = ++version.current;
-    try {
-      const wallet = window.ethereum;
-      if (!wallet) throw new Error("Open this page in a browser with the MetaMask extension.");
-      if (changePermissions) {
-        await wallet.request({ method: "wallet_requestPermissions", params: [{ eth_accounts: {} }] });
-      }
-      const method = changePermissions || selectedAddress ? "eth_accounts" : "eth_requestAccounts";
-      const connected = await wallet.request({ method });
-      if (!selectedAddress) token = version.current;
-      const accounts = [...new Set(connected.map(getAddress))];
-      const target = selectedAddress || accounts[0];
-      if (!accounts.includes(target)) throw new Error("Choose an account that MetaMask has connected to this app.");
-
-      const provider = new BrowserProvider(wallet);
-      if ((await provider.getNetwork()).chainId !== 31337n) throw new Error("Select Hardhat Local in MetaMask. RPC 127.0.0.1:8545, chain ID 31337.");
-      if ((await provider.getCode(addresses.access)) === "0x") throw new Error("Deploy Member 1’s contracts locally and check the exported addresses.");
-      const signer = await provider.getSigner(target);
-      const address = await signer.getAddress();
-      const roles = new Contract(addresses.access,access.abi,provider);
-      const [org,active] = await Promise.all([roles.getOrganisation(address),roles.isActive(address)]);
-      const role = active ? Object.keys(deployment.roles).find(r=>deployment.roles[r]===org.role) : "VIEWER";
-      if (version.current === token) {
-        setSession({address,accounts,role,org:org.name, batch:new Contract(addresses.batch,registry.abi,signer),ledger:new Contract(addresses.ledger,custody.abi,signer)});
-        setTask("Trace batch"); setResult(null); setHash("");
-      }
-    } catch(e) { if (version.current === token) setMessage(e.shortMessage || e.message); }
-    finally { if (version.current === token) setBusy(false); }
-  }
+    void load();
+    return () => { cancelled = true; };
+  }, [session]);
   async function run(e) {
     e.preventDefault();
     const f=Object.fromEntries(new FormData(e.currentTarget));
@@ -89,6 +83,7 @@ export default function Wallet() {
     const current=()=>token===version.current;
     setBusy(true); setHash(""); setResult(null); setMessage("");
     try {
+      if (!actions.includes(task)) throw new Error("This operation is unavailable for the connected role.");
       if (task==="Trace batch") {
         const trace = await readTrace(session.batch, session.ledger, f.lot.trim().toUpperCase());
         if (current()) setResult(trace);
@@ -127,6 +122,19 @@ export default function Wallet() {
       const transferAction = { Dispatch: "dispatch", Receive: "delivery", "Resolve dispute": "correction" }[task];
       const transfer = transferAction && transferAction !== "dispatch" ? await session.ledger.getTransfer(f.id) : null;
       const transferId = transfer?.id.toString();
+      if (task === "Resolve dispute") {
+        const status = Number(transfer.status);
+        if (status === 0) throw new Error(`Transfer #${transferId} is still in transit. The recipient must record a receipt shortfall before a dispute can be resolved.`);
+        if (status === 1) throw new Error(`Transfer #${transferId} was received in full. There is no receipt dispute to resolve.`);
+        if (status === 3) throw new Error(`Transfer #${transferId} has already been resolved. View the saved correction in Shipments.`);
+        if (session.role !== "QUALITY_OFFICER" && transfer.from.toLowerCase() !== session.address.toLowerCase()) {
+          throw new Error("Only this shipment's sender or a quality officer can resolve its dispute.");
+        }
+      }
+      if (task === "Receive") {
+        if (Number(transfer.status) !== 0) throw new Error(`Transfer #${transferId} already has a recorded receipt. View its status in Shipments.`);
+        if (transfer.to.toLowerCase() !== session.address.toLowerCase()) throw new Error("Switch to the wallet of this shipment's recipient to record receipt.");
+      }
       let lotCode;
       if (transferAction) {
         lotCode = (await session.batch.getBatch(transfer?.batchId ?? f.id)).lotCode;
@@ -152,6 +160,13 @@ export default function Wallet() {
         if(counted<transfer.quantitySent && !f.reason.trim()) throw new Error("Explain the quantity difference.");
         tx=counted===transfer.quantitySent ? await session.ledger.confirmReceipt(f.id) : await session.ledger.disputeReceipt(f.id,counted,f.reason.trim());
       }
+      if (task === "Record usage") {
+        tx = await session.ledger.recordUsage(f.id, f.qty, f.note.trim());
+      }
+      if (task === "Report exception") {
+        if (!f.reason.trim()) throw new Error("Enter a reason for the shipment exception.");
+        tx = await session.ledger.flagException(f.id, f.exception, f.reason.trim());
+      }
       if (task === "Update shipment") {
         tx = await session.ledger.updateShipmentStatus(f.id, f.stage, f.note.trim());
       }
@@ -174,9 +189,9 @@ export default function Wallet() {
         const saved = await postJson(transferUrl(lotCode), sync);
         if (current()) showSavedTransfer(lotCode, saved);
       } else if (current()) {
-        setMessage(`Shipment stage confirmed on Hardhat in block ${receipt.blockNumber}.`);
+        setMessage(`${task} confirmed on Hardhat in block ${receipt.blockNumber}.`);
       }
-    } catch(err) { if(current()) setMessage(err.code==="ACTION_REJECTED"?"Wallet request declined.":err.shortMessage || err.message); }
+    } catch(err) { if(current()) setMessage(walletError(err, session)); }
     finally { if(current()) setBusy(false); }
   }
   function showSavedTransfer(lotCode, saved) {
@@ -197,50 +212,40 @@ export default function Wallet() {
       setBusy(false);
     }
   }
-  const actions=["Trace batch"];
-  if(session?.role==="SUPPLIER") actions.push("Register batch","Dispatch");
-  if(session?.role==="DISTRIBUTION_CENTRE") actions.push("Dispatch","Receive");
-  if(session?.role==="RESTAURANT") actions.push("Receive");
-  if (["SUPPLIER", "DISTRIBUTION_CENTRE", "QUALITY_OFFICER"].includes(session?.role)) actions.push("Resolve dispute");
-  if (session?.role === "TRANSPORTER") actions.push("Update shipment");
-  return <><section className="panel wallet"><h2>Local blockchain</h2><p>Connect MetaMask to Hardhat on chain 31337. Batch registration saves your draft and updates MySQL after the transaction is verified.</p>
-    {!session ? <button onClick={()=>connect()} disabled={busy}>{busy?"Connecting…":"Connect MetaMask"}</button> : <>
-      <div className="wallet-id">
-        <strong>{session.org || "Reader"} · {session.role}</strong>
-        <code>{session.address}</code>
-        {session.accounts.length > 1 && <label>Wallet account<select aria-label="Wallet account" disabled={busy}
-          value={session.address} onChange={event=>connect({ selectedAddress: event.target.value })}>
-          {session.accounts.map(address=><option key={address} value={address}>
-            {accountNames.get(address.toLowerCase()) || address}
-          </option>)}
-        </select></label>}
-        <button type="button" className="secondary" disabled={busy}
-          onClick={()=>connect({ changePermissions: true })}>Change connected accounts</button>
-      </div>
-      <label>Action<select aria-label="Wallet action" disabled={busy} value={task} onChange={e=>{setTask(e.target.value);setResult(null);setHash("");setMessage("");}}>{actions.map(a=><option key={a}>{a}</option>)}</select></label>
-      <form key={task} onSubmit={run}><fieldset disabled={busy || Boolean(pendingSync)}>
+  return <><section className="panel wallet"><h2>{task}</h2>
+    <p>Trace a batch or sign a transaction using your connected wallet.</p>
+    <div className="wallet-id"><strong>{session.org || "Reader"} · {session.role.replaceAll("_", " ")}</strong><code>{session.address}</code></div>
+
+      {catalogueError && task === "Register batch" && <p className="notice error" role="alert">Ingredient catalogue could not be loaded. {catalogueError}</p>}
+      <form key={task} aria-label={task} onSubmit={run}><fieldset disabled={busy || Boolean(pendingSync)}>
         {["Register batch","Trace batch"].includes(task) && <label>Lot code<input name="lot" required defaultValue={task==="Trace batch"?"CHK-2026-0003":""}/></label>}
-        {task==="Register batch" && <><label>Product<select name="product"><option value="1">Chicken fillet · case</option><option value="2">Beef patty · case</option><option value="3">Lettuce · kg</option><option value="4">Cheese slice · case</option></select></label><div className="row"><label>Production date<input type="date" name="produced" required/></label><label>Expiry date<input name="expires" type="date" required/></label></div></>}
-        {task==="Dispatch" && <><label>Batch ID<input name="id" type="number" min="1" required/></label><label>Recipient wallet<input name="to" required/></label><label>Transporter wallet (optional)<input name="transporter"/></label><label>Expected delivery<input type="datetime-local" name="deadline" required/></label></>}
-        {["Receive", "Update shipment", "Resolve dispute"].includes(task) && <label>Transfer ID<input name="id" type="number" min="1" required/></label>}
-        {["Register batch", "Dispatch", "Receive"].includes(task) && <label>{task==="Receive"?"Actual received quantity":"Quantity"}<input name="qty" type="number" min={task==="Receive"?0:1} step="1" required/></label>}
+        {task==="Register batch" && <><label>Product<select name="product" required><option value="">Select an ingredient</option>{catalogue.map(product => <option key={product.id} value={product.id}>{product.name} · {product.unit}</option>)}</select></label><div className="row"><label>Production date<input type="date" name="produced" required/></label><label>Expiry date<input name="expires" type="date" required/></label></div></>}
+        {["Dispatch", "Record usage"].includes(task) && <label>Batch ID<input name="id" type="number" min="1" required/></label>}
+        {task==="Dispatch" && <><label>Recipient wallet<input name="to" required/></label><label>Transporter wallet (optional)<input name="transporter"/></label><label>Expected delivery<input type="datetime-local" name="deadline" required/></label></>}
+        {["Receive", "Update shipment", "Resolve dispute", "Report exception"].includes(task) && <label>Transfer ID<input name="id" type="number" min="1" required/></label>}
+        {["Register batch", "Dispatch", "Receive", "Record usage"].includes(task) && <label>{task==="Receive"?"Actual received quantity":"Quantity"}<input name="qty" type="number" min={task==="Receive"?0:1} step="1" required/></label>}
         {task==="Dispatch" && <label>Delivery note SHA-256 (optional)<input name="digest" placeholder="0x…"/></label>}
         {task==="Receive" && <label>Reason if short<input name="reason"/></label>}
         {task === "Update shipment" && <>
           <label>Shipment stage<select name="stage"><option value="1">Picked up</option><option value="2">On the way</option><option value="3">Arrived</option></select></label>
           <label>Note (optional)<input name="note"/></label>
         </>}
+        {task === "Record usage" && <label>Usage note<input name="note" placeholder="Ingredients used in meal preparation"/></label>}
+        {task === "Report exception" && <>
+          <label>Exception type<select name="exception"><option value="0">Delayed</option><option value="1">Missing</option><option value="2">Damaged</option><option value="3">Temperature breach</option><option value="4">Other</option></select></label>
+          <label>Reason<input name="reason" required/></label>
+          <p className="context">Report an exception for a shipment involving your organisation. Delayed and missing reports require an overdue delivery.</p>
+        </>}
         {task === "Resolve dispute" && <>
           {session.role === "QUALITY_OFFICER" && <label>Accepted quantity (leave blank to use the reported quantity)<input name="accepted" type="number" min="0" step="1"/></label>}
           <label>Reason<input name="reason" required/></label>
         </>}
         <button>{busy?"Working…":task==="Trace batch"?"Look up batch":"Review in MetaMask"}</button>
-      </fieldset></form></>}
+      </fieldset></form>
     {message && <p role="status" className="notice">{message}</p>}
     {pendingSync && <button type="button" className="secondary" disabled={busy} onClick={retryTransferSync}>Retry MySQL sync</button>}
     {hash && <p className="wrap">Transaction <code>{hash}</code></p>}
     {result && <TraceResults trace={result}/>}
   </section>
-  {session && <Member4Workspace key={session.address} session={session}/>}
   </>;
 }

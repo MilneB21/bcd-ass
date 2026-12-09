@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Contract } from "ethers";
 import evidenceAbi from "../abi/evidenceRegistry.json";
 import withdrawalAbi from "../abi/withdrawalManager.json";
@@ -34,7 +34,7 @@ async function batchIdFor(session, code) {
   return batchId;
 }
 
-export default function Member4Workspace({ session }) {
+export default function Member4Workspace({ session, section, onBusyChange }) {
   const contracts = useMemo(() => ({
     evidence: new Contract(evidenceAddress, evidenceAbi.abi, session.batch.runner),
     withdrawal: new Contract(withdrawalAddress, withdrawalAbi.abi, session.batch.runner),
@@ -42,15 +42,15 @@ export default function Member4Workspace({ session }) {
 
   return <div className="member4-workspace">
     <div className="section-head"><div>
-      <h2>Quality evidence and withdrawals</h2>
-      <p>Feature 4 verifies saved evidence against the blockchain. Feature 5 coordinates batch withdrawals and restaurant acknowledgements.</p>
+      <h2>{section === "Evidence" ? "Quality evidence" : "Batch holds and withdrawals"}</h2>
+      <p>{section === "Evidence" ? "Register and verify certificates, inspections and delivery documents." : "Review batch status, withdrawal notices and restaurant acknowledgements."}</p>
     </div></div>
-    <EvidencePanel key={`evidence-${session.address}`} session={session} contract={contracts.evidence}/>
-    <WithdrawalPanel key={`withdrawal-${session.address}`} session={session} contract={contracts.withdrawal}/>
+    {section === "Evidence" && <EvidencePanel key={`evidence-${session.address}`} session={session} onBusyChange={onBusyChange} contract={contracts.evidence}/>}
+    {section === "Withdrawals" && <WithdrawalPanel key={`withdrawal-${session.address}`} session={session} onBusyChange={onBusyChange} contract={contracts.withdrawal}/>}
   </div>;
 }
 
-function EvidencePanel({ session, contract }) {
+function EvidencePanel({ session, contract, onBusyChange }) {
   const [lot, setLot] = useState("CHK-2026-0001");
   const [file, setFile] = useState(null);
   const [evidenceType, setEvidenceType] = useState("Halal certificate");
@@ -66,6 +66,10 @@ function EvidencePanel({ session, contract }) {
   const [txHash, setTxHash] = useState("");
   const [busy, setBusy] = useState(false);
   const [pendingSync, setPendingSync] = useState(null);
+  useEffect(() => {
+    onBusyChange(busy || Boolean(pendingSync));
+    return () => onBusyChange(false);
+  }, [busy, pendingSync, onBusyChange]);
   const canRegister = evidenceContributors.has(session.role);
 
   const evidenceUrl = (code) => `/api/batches/${encodeURIComponent(code)}/evidence`;
@@ -193,7 +197,7 @@ function EvidencePanel({ session, contract }) {
   </section>;
 }
 
-function WithdrawalPanel({ session, contract }) {
+function WithdrawalPanel({ session, contract, onBusyChange }) {
   const [lot, setLot] = useState("CHK-2026-0001");
   const [reason, setReason] = useState("");
   const [notice, setNotice] = useState(null);
@@ -201,6 +205,10 @@ function WithdrawalPanel({ session, contract }) {
   const [message, setMessage] = useState("");
   const [txHash, setTxHash] = useState("");
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    onBusyChange(busy);
+    return () => onBusyChange(false);
+  }, [busy, onBusyChange]);
   const isOfficer = session.role === "QUALITY_OFFICER";
   const isRestaurant = session.role === "RESTAURANT";
 
