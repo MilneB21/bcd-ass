@@ -66,7 +66,7 @@ export async function readTrace(registry, ledger, lotCode) {
   };
 }
 
-export function TraceResults({ trace, session, onTransferAction, onDispatch, actionsDisabled }) {
+export function TraceResults({ trace, session, availableActions, onTransferAction, onDispatch, actionsDisabled }) {
   return <div className="history" id="lot-history">
     <div className="section-head"><h3>{trace.lot} · Batch #{trace.id}</h3>
       {onDispatch && <button type="button" className="secondary" disabled={actionsDisabled} onClick={() => onDispatch(trace.id)}>Dispatch this lot</button>}
@@ -80,7 +80,7 @@ export function TraceResults({ trace, session, onTransferAction, onDispatch, act
         <thead><tr><th>Transfer</th><th>Route</th><th>Sent / reported / accepted</th><th>Expected delivery</th><th>Status</th><th>Action</th></tr></thead>
         <tbody>{trace.transfers.map(transfer => {
           const action = getTransferAction(session, transfer.contractTransfer);
-          const canReport = canReportException(session, transfer.contractTransfer, transfer.overdue);
+          const canReport = availableActions.includes("Report exception") && canReportException(session, transfer.contractTransfer, transfer.overdue);
           return <tr key={transfer.id} id={`transfer-${transfer.id}`} tabIndex={-1}>
           <td>#{transfer.id}<details><summary>Transaction hashes</summary>
             {transfer.dispatchHash && <small>Dispatch <code>{transfer.dispatchHash}</code></small>}
@@ -99,7 +99,7 @@ export function TraceResults({ trace, session, onTransferAction, onDispatch, act
           <td>{transfer.expectedBy}</td>
           <td><span className={"pill " + transfer.status.toLowerCase().replaceAll(" ", "-")}>{transfer.status}</span>{transfer.stage && <small>{transfer.stage}</small>}</td>
           <td><div className="transfer-actions">
-            {action && <button type="button" className="secondary" disabled={actionsDisabled} onClick={() => onTransferAction(action, transfer)}>{action}</button>}
+            {action && availableActions.includes(action) && <button type="button" className="secondary" disabled={actionsDisabled} onClick={() => onTransferAction(action, transfer)}>{action}</button>}
             {canReport && <button type="button" className="secondary" disabled={actionsDisabled} onClick={() => onTransferAction("Report exception", transfer)}>Report exception</button>}
           </div></td>
         </tr>;

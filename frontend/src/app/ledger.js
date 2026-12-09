@@ -6,10 +6,11 @@ export const organisations = {
   quality: "Quality office",
 };
 export const products = { "Chicken fillet": "cases", "Beef patty": "cases", Lettuce: "kg", "Cheese slice": "cases" };
-export const storageKey = "fieldlog-member3-v1";
+export const storageKey = "fieldlog-member3-v2";
 export const seed = {
   batches: [
     { id: "CHK-2026-0003", product: "Chicken fillet", quantity: 100, produced: "2026-11-26", expires: "2027-02-26" },
+    { id: "CHK-2026-0008", product: "Chicken fillet", quantity: 140, produced: "2026-11-26", expires: "2027-02-26" },
     { id: "BEEF-2026-0002", product: "Beef patty", quantity: 72, produced: "2026-11-25", expires: "2027-02-25" },
     { id: "LET-2026-0003", product: "Lettuce", quantity: 45, produced: "2026-11-27", expires: "2026-12-05" },
   ],
@@ -17,6 +18,10 @@ export const seed = {
     { id: "T-001", batch: "CHK-2026-0003", from: "supplier", to: "centre", sent: 100, received: 100, status: "Received", deadline: "2026-11-27T09:00:00Z", created: "2026-11-26T09:00:00Z" },
     { id: "T-002", batch: "CHK-2026-0003", from: "centre", to: "restaurantB", sent: 40, status: "In transit", deadline: "2026-11-28T08:00:00Z", created: "2026-11-27T09:00:00Z" },
     { id: "T-003", batch: "CHK-2026-0003", from: "centre", to: "restaurantA", sent: 60, received: 60, status: "Received", deadline: "2026-11-28T08:00:00Z", created: "2026-11-27T10:00:00Z" },
+    { id: "T-004", batch: "CHK-2026-0008", from: "supplier", to: "centre", sent: 100, received: 100, status: "Received", deadline: "2026-11-28T08:00:00Z" },
+    { id: "T-005", batch: "CHK-2026-0008", from: "supplier", to: "centre", sent: 20, status: "In transit", deadline: "2027-01-15T08:00:00Z" },
+    { id: "T-006", batch: "CHK-2026-0008", from: "centre", to: "restaurantA", sent: 20, status: "In transit", deadline: "2027-01-15T08:00:00Z" },
+    { id: "T-007", batch: "CHK-2026-0008", from: "centre", to: "restaurantB", sent: 15, received: 13, status: "Disputed", reason: "2 cases missing", deadline: "2026-11-28T08:00:00Z" },
   ],
 };
 

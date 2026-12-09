@@ -39,7 +39,7 @@ Use **Browser demo** on the Batches or Shipments tab to open sample records save
 
 Use the team's running Hardhat node at http://127.0.0.1:8545 (chain ID 31337) and a browser with MetaMask. Use an account registered in that deployment. If deployment addresses differ from the checked-in snapshots, add the address entries from `hardhat/exports/frontend.env` to your existing `.env.local`. The ABI snapshots are in `src/abi`. If the team changes a contract interface, replace its snapshot with the fresh export.
 
-Select **Local blockchain** to query a registered lot or use actions for your wallet role. On a fresh node with Member 1's seed, trace `CHK-2026-0001`. Use the MySQL database paired with the running deployment. If you reset the chain, use a fresh demo database for the new deployment.
+Click **Connect MetaMask** on the login screen. The connected wallet opens its own workspace. Use the organisation-name dropdown to switch between connected wallets, or **Switch account** to connect another demo wallet. Operational roles open actions through **Operations**. Viewers and auditors trace through **Traceability**. On a fresh node, trace `CHK-2026-0001`. Use the MySQL database paired with the running deployment. If you reset the chain, use a fresh demo database for the new deployment. [Demo wallet roles](../README.md#wallets-and-role-workspaces)
 
 To register a batch, connect a supplier wallet, select **Register batch**, and use a fresh lot such as `CHK-2026-0006`. The server saves the draft and returns the exact dates, quantity, and SHA-256 digest used in the wallet call. After signing, the server verifies the receipt and marks the row confirmed in MySQL. Open **Batches**, enter the new lot code, and check the on-chain batch ID and **Confirmed** status. If the wallet request was declined or the connection dropped, resubmit the same draft details to reuse the draft or recover the confirmed receipt.
 
@@ -47,9 +47,9 @@ To register a batch, connect a supplier wallet, select **Register batch**, and u
 
 Apply all eight backend migrations to the MySQL database you use with the running Hardhat node. If you used the table-copy setup for `bcd_wallet_demo`, apply migrations 004 through 008 to that schema as well (and ensure the evidence migration's parent tables exist).
 
-From **Local blockchain**, sign a dispatch as the supplier, then sign delivery as the distribution centre using the returned transfer ID. For a dispute, sign a receipt with a count below the dispatched quantity and provide a reason. Resolve it as the sender or quality officer. Each action sends its transaction hash to the server for verification and MySQL storage. If that step fails after signing, use **Retry MySQL sync** with the saved transaction.
+From **Operations**, sign a dispatch as the supplier, then sign delivery as the distribution centre using the returned transfer ID. For a dispute, sign a receipt with a count below the dispatched quantity and provide a reason. Resolve it as the sender or quality officer. Each action sends its transaction hash to the server for verification and MySQL storage. If that step fails after signing, use **Retry MySQL sync** with the saved transaction.
 
-Open **Shipments** to check the saved rows. The **Browser demo** button opens the sample workflow. The Local blockchain trace also reads current chain state.
+Open **Shipments** to check the saved rows. The **Browser demo** button opens the sample workflow. **Trace batch** reads current chain state.
 
 | Route | What it does |
 | --- | --- |
@@ -59,7 +59,7 @@ Open **Shipments** to check the saved rows. The **Browser demo** button opens th
 
 ## Member 4 evidence and withdrawals
 
-Connect MetaMask to the team's local Hardhat network and use **Quality evidence and withdrawals**, which appears beneath **Local blockchain**. The contract snapshots and addresses in `src/abi` must match the currently running node, including `EvidenceRegistry` and `WithdrawalManager`.
+Connect MetaMask to the team's local Hardhat network and open **Evidence** or **Withdrawals** in the sidebar. The links depend on your wallet role. The contract snapshots and addresses in `src/abi` must match the currently running node, including `EvidenceRegistry` and `WithdrawalManager`.
 
 ### Evidence registration and verification (F4)
 

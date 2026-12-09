@@ -4,7 +4,7 @@ Blockchain assignment for tracing a chicken batch from a supplier through a dist
 
 ## Team workflow
 
-Use `main` to run the current project. Coordinate shared development on `codex/group7-integration` and bring in the latest changes from `main` before starting new work there.
+Use `main` to run the combined Fieldlog demo. Use `codex/group7-integration` to coordinate team changes and bring it up to date with `main` before starting new work there.
 
 | Member | Owns | Handoff |
 | --- | --- | --- |
@@ -48,9 +48,27 @@ npm.cmd --prefix frontend ci
    BCD_DB_PASSWORD=your_mysql_password
    ```
 
-4. From the root, run `npm.cmd --prefix frontend run dev -- --hostname 127.0.0.1` and open the URL it prints. Connect MetaMask to `http://127.0.0.1:8545` on chain ID `31337`. Use **Change connected accounts** to grant access to the demo roles you need.
+4. From the root, run `npm.cmd --prefix frontend run dev -- --hostname 127.0.0.1` and open the URL it prints. Select **Hardhat Local** in MetaMask with RPC URL `http://127.0.0.1:8545` and chain ID `31337`. Click **Connect MetaMask** on Fieldlog's login screen.
 
 Keep the MySQL demo schema paired with its running Hardhat node. Restarting Hardhat clears the chain history and reuses numeric IDs. For a fresh deployment, apply the starter and migrations to a fresh demo schema and point `BCD_DB_NAME` to it. [Tool installation and wallet setup](SETUP.md) · [Contract interface](SHARED_INTERFACE_SPEC.md)
+
+## Wallets and role workspaces
+
+Use **Switch account** in the header to grant Fieldlog access to additional imported demo wallets. The dropdown displays each connected wallet's organisation name from the AccessRegistry. Select a wallet by name to open its workspace. Unregistered wallets appear as viewers, with a shortened address in the dropdown.
+
+On **Overview**, **My tasks** lists incoming deliveries, unresolved shortages, and pending withdrawal acknowledgements for the connected wallet. Opening a task jumps to its transfer or withdrawal. In **Trace batch**, **Dispatch this lot** fills in the batch ID and shows available stock and eligible destinations. **Copy lot link** opens the same trace on the same deployment. The evidence and withdrawal tabs carry over the lot code.
+
+Use the numbered accounts printed by the local Hardhat node. Keep the demo keys on the local test network.
+
+| Hardhat account | Organisation | What to demo |
+| --- | --- | --- |
+| 0 | Administrator | Register organisations and products, assign roles, and revoke access. |
+| 1 | Demo Poultry Supplier | Register batches, dispatch to the distribution centre, and add quality evidence. |
+| 2 | Demo Distribution Centre | Receive supplier deliveries, dispatch to restaurants, and resolve shortages. |
+| 3 and 4 | Restaurant A and Restaurant B | Receive deliveries, record stock usage or a shortfall, and acknowledge withdrawals. |
+| 5 | Quality Officer | Manage holds and withdrawals, verify evidence, and resolve disputes. |
+| 6 | Auditor | Trace batches and review evidence. |
+| 7 | Demo Cold-Chain Logistics | Update the stage of an assigned shipment and report delivery exceptions. |
 
 ## Local MySQL setup
 
@@ -77,15 +95,15 @@ Use a fresh lot such as `CHK-2026-0006` and record the batch ID and transfer IDs
 | Check | Action and expected result |
 | --- | --- |
 | Batch registration | Sign as the supplier and register 100 cases of chicken fillet. **Batches** shows **Confirmed** after refresh. |
-| Custody and trace | Dispatch 100 to the distribution centre and receive all 100. Send 60 to Restaurant A and 40 to Restaurant B. The batch trace lists both restaurants. |
-| Dispute and correction | Trace the lot with the receiving wallet selected, then choose **Receive** from its transfer row. Restaurant A receives 60. Restaurant B reports 38 of 40 and enters a reason. Switch to the sender, trace the lot again, and choose **Resolve dispute** to accept 38 and write off 2. **Shipments** retains the dispatch, receipt, and correction hashes. |
-| Overdue delivery | Leave a separate transfer in transit past its deadline. Refresh its lot and choose **Report exception** from the overdue transfer as a transfer party or quality officer. Sign a **Delayed** or **Missing** report and open **Exceptions** on the transfer row to see it. See the [delayed-delivery CLI steps](#list-transfers-and-check-overdue-deliveries). |
+| Custody and trace | Dispatch 100 to the distribution centre and receive all 100. To test transporter updates, assign the transporter wallet during dispatch and update its stage before receipt. Send 60 to Restaurant A and 40 to Restaurant B. The batch trace lists both restaurants. |
+| Dispute and correction | Restaurant A receives 60. Restaurant B reports 38 of 40, which shows **Disputed** with no accepted quantity. The sender resolves it at 38 accepted and 2 written off. **Shipments** retains the dispatch, receipt, and correction hashes. |
+| Exceptions and stock usage | Use **Operations → Report exception** with a transfer ID and reason. For **Delayed** or **Missing**, leave the transfer in transit past its deadline. As a restaurant, use **Record usage** to deduct from received stock. See the [delayed-delivery CLI steps](#list-transfers-and-check-overdue-deliveries). |
 | Evidence (F4) | Connect an authorised wallet, choose **Document** or **QualityCheck**, upload a sample file in **Quality evidence**, sign the registration, and verify that the original file matches while an edited copy fails. **List confirmed evidence** shows receipt-verified registrations saved to MySQL. |
 | Withdrawal (F5) | As a quality officer, place/release a hold and issue a withdrawal after dispatching to two restaurants. Switch to Restaurant A to acknowledge; the officer then sees one acknowledged and one pending recipient. Restaurant B acknowledges, and the officer closes the notice. Withdrawn stock stays withdrawn. |
 
-Run the full browser-to-MySQL rehearsal with the team's local MySQL 8.4 service and MetaMask. Save the demo output and transaction hashes.
+The local Chrome rehearsal used lot `CHK-2026-9901` with Hardhat test wallets and MySQL 8.4. It verified registration, a transporter update, both restaurant transfers, an exception report, the 40-to-38 correction, stock usage, and evidence registration. The original evidence file matched and the edited file failed. Both restaurants acknowledged the withdrawal before the quality officer closed it. Use a new lot for each deployment and save its transaction references and screenshots.
 
-In **Blockchain**, connect a demo account to see **My tasks**. Open a task to jump to the relevant transfer or withdrawal. **Dispatch this lot** fills in the batch ID and shows the connected wallet's available stock and eligible recipients. Use **Copy lot link** to reopen the same trace, quality evidence and withdrawal status on a browser connected to the same local deployment.
+The verification run passed 61 Hardhat tests, 4 backend tests, frontend lint, and the production build. Run these checks from the repository root.
 
 ```powershell
 npm.cmd --prefix hardhat test
@@ -93,6 +111,8 @@ npm.cmd --prefix backend test
 npm.cmd --prefix frontend run lint
 npm.cmd --prefix frontend run build
 ```
+
+On Windows, run the checks one at a time if the machine runs low on memory. For a smaller production build worker pool, set `$env:CIRCLE_NODE_TOTAL = '3'` and `$env:RAYON_NUM_THREADS = '2'` in the build terminal.
 
 ## Backend CLI reference
 
@@ -184,8 +204,8 @@ The integrated custody states are `InTransit`, `Received`, `Disputed` and `Resol
 ### Prompt to paste into your agent
 
 ```text
-I'm Member [1, 2, 3 or 4] in Group 7. Check main and codex/group7-integration
-in MilneB21/bcd-ass. Read the root and frontend READMEs, the
+I'm Member [1, 2, 3 or 4] in Group 7. Start from codex/group7-integration in
+MilneB21/bcd-ass. Read the root and frontend READMEs, the
 shared interface spec, and the current Hardhat exports. Use the same
 Hardhat deployment for the backend and MetaMask, and MySQL 8.4 with all
 eight migrations applied.
