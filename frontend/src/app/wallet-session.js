@@ -12,6 +12,7 @@ const addresses = {
 };
 const signedInKey = "fieldlog-wallet-session";
 const roleNames = new Map(Object.entries(deployment.roles).map(([name, id]) => [id, name]));
+const demoNames = new Map(deployment.accounts.map(account => [getAddress(account.address), account.name]));
 
 function rememberLogin(signedIn) {
   try {
@@ -58,10 +59,19 @@ export function useWalletSession() {
       if (!permittedAccounts.includes(address)) throw new Error("This account is no longer connected to Fieldlog.");
       const signer = await provider.getSigner(address);
       const roles = new Contract(addresses.access, access.abi, provider);
-      const [org, active] = await Promise.all([roles.getOrganisation(address), roles.isActive(address)]);
+      const [org, active, organisations] = await Promise.all([
+        roles.getOrganisation(address),
+        roles.isActive(address),
+        Promise.allSettled(permittedAccounts.map(account => roles.getOrganisation(account))),
+      ]);
+      const accountNames = Object.fromEntries(permittedAccounts.map((account, index) => {
+        const result = organisations[index];
+        const name = result.status === "fulfilled" ? result.value.name : demoNames.get(account);
+        return [account, name || `${account.slice(0, 6)}…${account.slice(-4)}`];
+      }));
       if (current()) setSession({
         access: new Contract(addresses.access, access.abi, signer),
-        address, accounts: permittedAccounts, org: org.name, role: active ? roleNames.get(org.role) ?? "VIEWER" : "VIEWER",
+        address, accounts: permittedAccounts, accountNames, org: org.name, role: active ? roleNames.get(org.role) ?? "VIEWER" : "VIEWER",
         batch: new Contract(addresses.batch, registry.abi, signer),
         ledger: new Contract(addresses.ledger, custody.abi, signer),
       });

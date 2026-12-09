@@ -153,7 +153,7 @@ function Dashboard({ session, connect, signOut }) {
         <span title={session.address}>{session.org || "Viewer"} · {session.role.replaceAll("_", " ")}</span>
         {session.accounts.length > 1 && <select disabled={operationBusy} aria-label="Connected wallet account" value={session.address}
           onChange={e => connect({ request: false, selectedAddress: e.target.value })}>
-          {session.accounts.map(address => <option key={address} value={address}>{address.slice(0, 6)}…{address.slice(-4)}</option>)}
+          {session.accounts.map(address => <option key={address} value={address} title={address}>{session.accountNames[address]}</option>)}
         </select>}
         <button type="button" disabled={operationBusy} onClick={() => connect({ changePermissions: true })}>Switch account</button>
         <button type="button" disabled={operationBusy} onClick={signOut}>Sign out</button>

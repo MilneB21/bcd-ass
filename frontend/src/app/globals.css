@@ -210,7 +210,7 @@ body {
 .topbar .session-controls button { color: #3b1930; background: #fff7fb; border-color: #ebd8e2; border-radius: 9999px; white-space: nowrap; }
 .topbar .session-controls button:not(:disabled):hover { background: #f9d6e8; }
 @media (max-width: 1000px) { .session-controls { grid-column: 2; justify-content: flex-end; } }
-.session-controls select { width:auto; min-width:0; padding:7px 9px; font-size:12px; }
+.session-controls select { width:auto; min-width:0; max-width:min(100%, 240px); padding:7px 9px; font-size:12px; text-overflow:ellipsis; }
 
 /* Role workspaces and administrator records. */
 .workspace-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
