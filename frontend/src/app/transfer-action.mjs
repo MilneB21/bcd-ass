@@ -2,6 +2,14 @@
 const IN_TRANSIT = 0n;
 const DISPUTED = 2n;
 
+export function canReportException({ address, role }, transfer, overdue) {
+  const wallet = address.toLowerCase();
+  return overdue && transfer.status === IN_TRANSIT && (
+    role === "QUALITY_OFFICER" ||
+    [transfer.from, transfer.to, transfer.transporter].some(party => party.toLowerCase() === wallet)
+  );
+}
+
 export function getTransferAction({ address, role }, transfer) {
   const wallet = address.toLowerCase();
 

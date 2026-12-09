@@ -1,13 +1,12 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Contract } from "ethers";
 import evidenceAbi from "../abi/evidenceRegistry.json";
-import withdrawalAbi from "../abi/withdrawalManager.json";
 import deployment from "../abi/deployment.json";
+import { withdrawalContract } from "./wallet-workflow";
 
 const evidenceAddress = process.env.NEXT_PUBLIC_EVIDENCE_REGISTRY_ADDRESS || deployment.contracts.EvidenceRegistry;
-const withdrawalAddress = process.env.NEXT_PUBLIC_WITHDRAWAL_MANAGER_ADDRESS || deployment.contracts.WithdrawalManager;
 const names = new Map(deployment.accounts.map((account) => [account.address.toLowerCase(), account.name]));
 const evidenceContributors = new Set(["SUPPLIER", "TRANSPORTER", "DISTRIBUTION_CENTRE", "RESTAURANT", "QUALITY_OFFICER"]);
 
@@ -34,10 +33,11 @@ async function batchIdFor(session, code) {
   return batchId;
 }
 
-export default function Member4Workspace({ session }) {
+export default function Member4Workspace({ session, lotLink, onWithdrawalChange }) {
+  const activeLot = lotLink.code;
   const contracts = useMemo(() => ({
     evidence: new Contract(evidenceAddress, evidenceAbi.abi, session.batch.runner),
-    withdrawal: new Contract(withdrawalAddress, withdrawalAbi.abi, session.batch.runner),
+    withdrawal: withdrawalContract(session.batch.runner),
   }), [session]);
 
   return <div className="member4-workspace">
@@ -45,13 +45,13 @@ export default function Member4Workspace({ session }) {
       <h2>Quality evidence and withdrawals</h2>
       <p>Feature 4 verifies saved evidence against the blockchain. Feature 5 coordinates batch withdrawals and restaurant acknowledgements.</p>
     </div></div>
-    <EvidencePanel key={`evidence-${session.address}`} session={session} contract={contracts.evidence}/>
-    <WithdrawalPanel key={`withdrawal-${session.address}`} session={session} contract={contracts.withdrawal}/>
+    <EvidencePanel key={`evidence-${activeLot}`} session={session} contract={contracts.evidence} activeLot={activeLot}/>
+    <WithdrawalPanel key={`withdrawal-${activeLot}`} session={session} contract={contracts.withdrawal} lotLink={lotLink} onChange={onWithdrawalChange}/>
   </div>;
 }
 
-function EvidencePanel({ session, contract }) {
-  const [lot, setLot] = useState("CHK-2026-0001");
+function EvidencePanel({ session, contract, activeLot }) {
+  const [lot, setLot] = useState(activeLot || "CHK-2026-0001");
   const [file, setFile] = useState(null);
   const [evidenceType, setEvidenceType] = useState("Halal certificate");
   const [mode, setMode] = useState("Document");
@@ -70,6 +70,17 @@ function EvidencePanel({ session, contract }) {
 
   const evidenceUrl = (code) => `/api/batches/${encodeURIComponent(code)}/evidence`;
   const syncUrl = (code) => `${evidenceUrl(code)}/confirm`;
+  const [autoLoading, setAutoLoading] = useState(Boolean(activeLot));
+
+  useEffect(() => {
+    if (!activeLot) return;
+    const controller = new AbortController();
+    apiJson(`/api/batches/${encodeURIComponent(activeLot)}/evidence/confirm`, { signal: controller.signal }).then(
+      result => { if (!controller.signal.aborted) setRecords(result.records || []); },
+      error => { if (!controller.signal.aborted) setMessage(errorText(error)); },
+    ).finally(() => { if (!controller.signal.aborted) setAutoLoading(false); });
+    return () => controller.abort();
+  }, [activeLot]);
 
   async function refreshRecords(code) {
     const result = await apiJson(syncUrl(code));
@@ -162,9 +173,11 @@ function EvidencePanel({ session, contract }) {
     finally { setBusy(false); }
   }
 
-  return <section className="member4-panel">
+  return <section className="member4-panel" id="quality-evidence">
     <div className="section-head"><div><h3>Feature 4 · Quality evidence</h3><p>Original files stay in MySQL; SHA-256 commitments are stored on Hardhat.</p></div></div>
-    <label>Ingredient lot code<input value={lot} onChange={(e) => setLot(e.target.value)} placeholder="CHK-2026-0006"/></label>
+    <label>Ingredient lot code<input value={lot} onChange={(e) => { setLot(e.target.value); setRecords([]); setVerified(null); setMessage(""); }}
+      readOnly={Boolean(activeLot)} disabled={busy || autoLoading} placeholder="CHK-2026-0006"/></label>
+    {autoLoading && <p role="status">Loading confirmed evidence…</p>}
     {canRegister && <form onSubmit={upload}>
       <div className="row"><label>Evidence category<select value={mode} onChange={(e) => setMode(e.target.value)} disabled={busy || Boolean(pendingSync)}>
         <option>Document</option><option>QualityCheck</option>
@@ -172,7 +185,7 @@ function EvidencePanel({ session, contract }) {
       {mode === "QualityCheck" && <div className="row"><label>Temperature (°C)<input value={temperature} onChange={(e) => setTemperature(e.target.value)} type="number" step="0.1" required/></label>
         <label>Inspection result<select value={passed ? "pass" : "fail"} onChange={(e) => setPassed(e.target.value === "pass")}><option value="pass">Passed (reported)</option><option value="fail">Failed (reported)</option></select></label></div>}
       <label>Original evidence file<input type="file" onChange={(e) => setFile(e.target.files?.[0] || null)} required/></label>
-      <button disabled={busy || Boolean(pendingSync)}>{busy ? "Working…" : "Register evidence with MetaMask"}</button>
+      <button disabled={busy || autoLoading || Boolean(pendingSync)}>{busy ? "Working…" : "Register evidence with MetaMask"}</button>
     </form>}
     {pendingSync && <button className="secondary" type="button" disabled={busy} onClick={retrySync}>Retry MySQL receipt verification</button>}
     <form onSubmit={verify} className="member4-subform">
@@ -180,10 +193,10 @@ function EvidencePanel({ session, contract }) {
       <div className="row"><label>Evidence category<select value={verificationKind} onChange={(e) => setVerificationKind(e.target.value)}><option>Document</option><option>QualityCheck</option></select></label>
         <label>{verificationKind === "Document" ? "Document" : "Quality check"} ID<input type="number" min="1" value={documentId} onChange={(e) => setDocumentId(e.target.value)} required/></label>
         <label>Candidate file<input type="file" onChange={(e) => setVerifyFile(e.target.files?.[0] || null)} required/></label></div>
-      <button type="submit" className="secondary" disabled={busy}>Check file integrity</button>
+      <button type="submit" className="secondary" disabled={busy || autoLoading}>Check file integrity</button>
       {verified && <p className={`member4-result ${verified.matches ? "success" : "failure"}`}>{verified.matches ? "Original file matches" : "File integrity check failed"} · On-chain hash {verified.onChainMatch ? "matches" : "differs"}</p>}
     </form>
-    <button className="secondary member4-list" type="button" disabled={busy} onClick={list}>List confirmed evidence</button>
+    <button className="secondary member4-list" type="button" disabled={busy || autoLoading} onClick={list}>List confirmed evidence</button>
     {records.length > 0 && <div className="table-wrap"><table><thead><tr><th>ID</th><th>Kind</th><th>Type</th><th>Registered by</th></tr></thead><tbody>
       {records.map((record) => <tr key={`${record.kind}-${record.recordId}`}><td>{record.recordId}</td><td>{record.kind}</td><td>{record.recordType}</td><td>{nameFor(record.registeredBy)}</td></tr>)}
     </tbody></table></div>}
@@ -193,38 +206,52 @@ function EvidencePanel({ session, contract }) {
   </section>;
 }
 
-function WithdrawalPanel({ session, contract }) {
-  const [lot, setLot] = useState("CHK-2026-0001");
+async function readWithdrawal(session, contract, code) {
+  const batchId = await batchIdFor(session, code);
+  const [batch, id] = await Promise.all([session.batch.getBatch(batchId), contract.withdrawalIdByBatch(batchId)]);
+  const status = ["Active", "On hold", "Withdrawn"][Number(batch.status)];
+  if (id === 0n) return { status, notice: null };
+  const [detail, recipients, pending, myAcknowledgement] = await Promise.all([
+    contract.getWithdrawal(id), contract.getWithdrawalRecipients(id), contract.getPendingRecipients(id),
+    contract.acknowledgedAt(id, session.address),
+  ]);
+  return { status, notice: {
+    id, batchId, reason: detail.reason, issuedAt: detail.issuedAt, closedAt: detail.closedAt,
+    recipients, pending, acknowledgedCount: detail.acknowledgedCount,
+    isTarget: recipients.some(wallet => wallet.toLowerCase() === session.address.toLowerCase()),
+    myAcknowledgement,
+  } };
+}
+
+function WithdrawalPanel({ session, contract, lotLink, onChange }) {
+  const activeLot = lotLink.code;
+  const [lot, setLot] = useState(activeLot || "CHK-2026-0001");
   const [reason, setReason] = useState("");
   const [notice, setNotice] = useState(null);
   const [batchState, setBatchState] = useState(null);
   const [message, setMessage] = useState("");
   const [txHash, setTxHash] = useState("");
   const [busy, setBusy] = useState(false);
+  const [loadedLink, setLoadedLink] = useState(null);
+  const autoLoading = Boolean(activeLot && loadedLink !== lotLink);
   const isOfficer = session.role === "QUALITY_OFFICER";
   const isRestaurant = session.role === "RESTAURANT";
 
+  useEffect(() => {
+    if (!activeLot) return;
+    let cancelled = false;
+    // Opening a task for the same lot can reveal a withdrawal issued since the last read.
+    readWithdrawal(session, contract, activeLot).then(
+      result => { if (!cancelled) { setBatchState(result.status); setNotice(result.notice); } },
+      error => { if (!cancelled) { setBatchState(null); setNotice(null); setMessage(errorText(error)); } },
+    ).finally(() => { if (!cancelled) setLoadedLink(lotLink); });
+    return () => { cancelled = true; };
+  }, [session, contract, activeLot, lotLink]);
+
   async function loadNotice(code = lotCode(lot)) {
-    const batchId = await batchIdFor(session, code);
-    const batch = await session.batch.getBatch(batchId);
-    const status = ["Active", "On hold", "Withdrawn"][Number(batch.status)];
-    const id = await contract.withdrawalIdByBatch(batchId);
-    if (id === 0n) {
-      setBatchState(status);
-      setNotice(null);
-      return;
-    }
-    const [detail, recipients, pending, myAcknowledgement] = await Promise.all([
-      contract.getWithdrawal(id), contract.getWithdrawalRecipients(id), contract.getPendingRecipients(id),
-      contract.acknowledgedAt(id, session.address),
-    ]);
-    setBatchState(status);
-    setNotice({
-      id, batchId, reason: detail.reason, issuedAt: detail.issuedAt, closedAt: detail.closedAt,
-      recipients, pending, acknowledgedCount: detail.acknowledgedCount,
-      isTarget: recipients.some((wallet) => wallet.toLowerCase() === session.address.toLowerCase()),
-      myAcknowledgement,
-    });
+    const result = await readWithdrawal(session, contract, code);
+    setBatchState(result.status);
+    setNotice(result.notice);
   }
 
   async function refresh() {
@@ -263,24 +290,26 @@ function WithdrawalPanel({ session, contract }) {
       setMessage("Waiting for blockchain confirmation…");
       const receipt = await tx.wait();
       if (!receipt || receipt.status !== 1) throw new Error("Transaction reverted.");
+      onChange();
       await loadNotice(code);
       setMessage(`${kind === "ack" ? "Acknowledgement" : kind === "close" ? "Closure" : kind === "issue" ? "Withdrawal" : kind === "hold" ? "Hold" : "Release"} confirmed in block ${receipt.blockNumber}.`);
     } catch (error) { setMessage(errorText(error)); }
     finally { setBusy(false); }
   }
 
-  return <section className="member4-panel">
+  return <section className="member4-panel" id="withdrawals" tabIndex={-1}>
     <div className="section-head"><div><h3>Feature 5 · Product withdrawals</h3><p>Notices include restaurants with received, disputed and in-transit stock.</p></div></div>
-    <div className="row"><label>Ingredient lot code<input value={lot} onChange={changeLot} disabled={busy} placeholder="CHK-2026-0006"/></label>
-      <div className="member4-refresh"><button type="button" className="secondary" onClick={refresh} disabled={busy}>Load current status</button></div></div>
-    {batchState && <p className="notice">Batch status: <strong>{batchState}</strong></p>}
+    <div className="row"><label>Ingredient lot code<input value={lot} onChange={changeLot} disabled={busy || autoLoading} readOnly={Boolean(activeLot)} placeholder="CHK-2026-0006"/></label>
+      <div className="member4-refresh"><button type="button" className="secondary" onClick={refresh} disabled={busy || autoLoading}>Load current status</button></div></div>
+    {autoLoading && <p role="status">Loading withdrawal status…</p>}
+    {!autoLoading && batchState && <p className="notice">Batch status: <strong>{batchState}</strong></p>}
     {isOfficer && <div className="member4-subform">
       <label>Quality officer reason<input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Supplier recall or inspection finding"/></label>
-      <div className="member4-buttons"><button type="button" className="secondary" disabled={busy || batchState !== "Active"} onClick={() => act("hold")}>Place hold</button>
-        <button type="button" className="secondary" disabled={busy || batchState !== "On hold"} onClick={() => act("release")}>Release hold</button>
-        <button type="button" disabled={busy || !batchState || Boolean(notice)} onClick={() => act("issue")}>Issue withdrawal</button></div>
+      <div className="member4-buttons"><button type="button" className="secondary" disabled={busy || autoLoading || batchState !== "Active"} onClick={() => act("hold")}>Place hold</button>
+        <button type="button" className="secondary" disabled={busy || autoLoading || batchState !== "On hold"} onClick={() => act("release")}>Release hold</button>
+        <button type="button" disabled={busy || autoLoading || !batchState || Boolean(notice)} onClick={() => act("issue")}>Issue withdrawal</button></div>
     </div>}
-    {notice && <div className="member4-subform">
+    {!autoLoading && notice && <div className="member4-subform">
       <h3>Withdrawal #{String(notice.id)}</h3>
       <p className="context">{notice.reason} · Issued {dateTime(notice.issuedAt)} · {notice.closedAt ? `Closed ${dateTime(notice.closedAt)}` : "Open"}</p>
       <p className="context">Acknowledged {String(notice.acknowledgedCount)} of {notice.recipients.length} restaurants. {notice.pending.length} pending.</p>

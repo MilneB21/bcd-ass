@@ -147,13 +147,29 @@ dialog::backdrop{background:#18181b55}
 .batch-detail{min-width:0}.metric strong{margin:8px 0 0;font-variant-numeric:tabular-nums;font-size:clamp(18px,2vw,28px)}
 .route-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .route-heading>span{font-size:12px;color:var(--muted)}
-.route-guide .route-steps{position:relative;border:0;padding-top:0;gap:16px}
-.route-steps::before{content:"";position:absolute;top:7px;left:7px;right:calc(33.333% - 4px);height:2px;background:var(--accent)}
+.wallet-tasks{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.wallet-tasks li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.wallet-tasks small{display:block;color:var(--muted)}
+.transfer-actions{display:flex;flex-wrap:wrap;gap:8px}
+.route-guide .route-steps{--step-gap:16px;border:0;padding-top:0;gap:var(--step-gap)}
 .route-guide .route-steps li{position:relative;display:grid;gap:8px;padding:0;border:0;background:transparent}
-.route-guide .route-steps .route-node{width:16px;height:16px;border:2px solid var(--accent);border-radius:50%;background:var(--surface)}
+/* Each connector spans its step and the gap to the next marker. */
+.route-steps li:not(:last-child)::before{
+  content:"";
+  position:absolute;
+  top:7px;
+  left:8px;
+  width:calc(100% + var(--step-gap));
+  height:2px;
+  background:var(--accent);
+}
+.route-guide .route-steps .route-node{position:relative;z-index:1;width:16px;height:16px;border:2px solid var(--accent);border-radius:50%;background:var(--surface)}
 @media(max-width:1280px){.batch-workspace .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:900px){.batch-workspace{grid-template-columns:1fr}.recent-lots ul{display:flex;overflow-x:auto}.recent-lots li{flex:none}}
-@media(max-width:760px){.route-steps::before{top:7px;bottom:20px;left:7px;right:auto;height:auto;width:2px}.route-guide .route-steps li{grid-template-columns:16px 1fr;gap:12px}}
+@media(max-width:760px){
+  .route-steps li:not(:last-child)::before{top:8px;left:7px;width:2px;height:calc(100% + var(--step-gap))}
+  .route-guide .route-steps li{grid-template-columns:16px 1fr;gap:12px}
+}
 
 /* Black and pink navigation with a near-white canvas. */
 :root {

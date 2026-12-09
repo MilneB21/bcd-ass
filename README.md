@@ -79,11 +79,13 @@ Use a fresh lot such as `CHK-2026-0006` and record the batch ID and transfer IDs
 | Batch registration | Sign as the supplier and register 100 cases of chicken fillet. **Batches** shows **Confirmed** after refresh. |
 | Custody and trace | Dispatch 100 to the distribution centre and receive all 100. Send 60 to Restaurant A and 40 to Restaurant B. The batch trace lists both restaurants. |
 | Dispute and correction | Trace the lot with the receiving wallet selected, then choose **Receive** from its transfer row. Restaurant A receives 60. Restaurant B reports 38 of 40 and enters a reason. Switch to the sender, trace the lot again, and choose **Resolve dispute** to accept 38 and write off 2. **Shipments** retains the dispatch, receipt, and correction hashes. |
-| Overdue delivery | Leave a separate transfer in transit past its deadline. Its live status shows **Overdue**. See the [delayed-delivery CLI steps](#list-transfers-and-check-overdue-deliveries). |
+| Overdue delivery | Leave a separate transfer in transit past its deadline. Refresh its lot and choose **Report exception** from the overdue transfer as a transfer party or quality officer. Sign a **Delayed** or **Missing** report and open **Exceptions** on the transfer row to see it. See the [delayed-delivery CLI steps](#list-transfers-and-check-overdue-deliveries). |
 | Evidence (F4) | Connect an authorised wallet, choose **Document** or **QualityCheck**, upload a sample file in **Quality evidence**, sign the registration, and verify that the original file matches while an edited copy fails. **List confirmed evidence** shows receipt-verified registrations saved to MySQL. |
 | Withdrawal (F5) | As a quality officer, place/release a hold and issue a withdrawal after dispatching to two restaurants. Switch to Restaurant A to acknowledge; the officer then sees one acknowledged and one pending recipient. Restaurant B acknowledges, and the officer closes the notice. Withdrawn stock stays withdrawn. |
 
 Run the full browser-to-MySQL rehearsal with the team's local MySQL 8.4 service and MetaMask. Save the demo output and transaction hashes.
+
+In **Blockchain**, connect a demo account to see **My tasks**. Open a task to jump to the relevant transfer or withdrawal. **Dispatch this lot** fills in the batch ID and shows the connected wallet's available stock and eligible recipients. Use **Copy lot link** to reopen the same trace, quality evidence and withdrawal status on a browser connected to the same local deployment.
 
 ```powershell
 npm.cmd --prefix hardhat test

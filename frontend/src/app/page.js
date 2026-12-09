@@ -14,6 +14,7 @@ export default function Home() {
   const [actor, setActor] = useState("supplier");
   const [searchHost, setSearchHost] = useState(null);
   const [tab, setTab] = useState("Batches");
+  const [lotLink, setLotLink] = useState({ code: "", section: "" });
   const [showDemoBatches, setShowDemoBatches] = useState(false);
   const [showDemoShipments, setShowDemoShipments] = useState(false);
   const [query, setQuery] = useState("");
@@ -24,7 +25,14 @@ export default function Home() {
   const [now, setNow] = useState(0);
 
   useEffect(() => {
+    function readLotLink() {
+      const url = new URL(window.location.href);
+      const code = url.searchParams.get("lot")?.trim().toUpperCase() || "";
+      setLotLink({ code, section: url.hash.slice(1) });
+      setTab(code ? "Blockchain" : "Batches");
+    }
     const frame = requestAnimationFrame(() => {
+      readLotLink();
       try {
         const stored = localStorage.getItem(storageKey);
         if (stored) setData(JSON.parse(stored));
@@ -35,7 +43,8 @@ export default function Home() {
       setReady(true);
     });
     const timer = setInterval(() => setNow(Date.now()), 15000);
-    return () => { cancelAnimationFrame(frame); clearInterval(timer); };
+    window.addEventListener("popstate", readLotLink);
+    return () => { cancelAnimationFrame(frame); clearInterval(timer); window.removeEventListener("popstate", readLotLink); };
   }, []);
 
   function save(action, values) {
@@ -53,6 +62,15 @@ export default function Home() {
   function changeTab(next) {
     setTab(next);
     setFeedback("");
+  }
+
+  function openLot(code, section = "") {
+    const url = new URL(window.location.href);
+    url.searchParams.set("lot", code);
+    url.hash = section;
+    if (url.href !== window.location.href) window.history.pushState(null, "", url);
+    setLotLink({ code, section });
+    setTab("Blockchain");
   }
 
   function shipmentStatus(t) {
@@ -91,7 +109,7 @@ export default function Home() {
         {((tab === "Shipments" && showDemoShipments) || (tab === "Batches" && showDemoBatches)) && <label className="role">Browser demo · Switch organisation<select value={actor} onChange={e=>setActor(e.target.value)}>{Object.entries(organisations).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
       </section>
       {feedback && <p className="notice" role="status">{feedback}</p>}
-      {tab==="Blockchain" && <Wallet/>}
+      {tab==="Blockchain" && <Wallet lotLink={lotLink} onOpenLot={openLot}/>}
       {tab==="Batches" && !showDemoBatches && <BatchLookup searchHost={searchHost} key="batch" showDemo={()=>setShowDemoBatches(true)}><CustodyCheckpoints/></BatchLookup>}
       {tab==="Batches" && showDemoBatches && <section className="panel">
         <div className="section-head"><div><h2>Browser demo batches</h2><p>Find a lot and view its custody history.</p></div><div className="batch-actions"><button className="secondary" onClick={()=>setShowDemoBatches(false)}>Return to batch records</button>{actor==="supplier" && <button disabled={!ready} onClick={()=>open("Register batch")}>+ Register batch</button>}</div></div>
