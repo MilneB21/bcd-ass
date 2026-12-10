@@ -1,6 +1,6 @@
 # Group 7 – Shared Interface Spec
 
-> **Status:** Member 1 validates the core contracts in `hardhat/contracts/` with the Hardhat test suite. Member 2's backend uses MySQL 8.4. The shared Next.js integration is a separate milestone.
+> **Status:** The integrated Next.js frontend, Solidity contracts and MySQL 8.4 backend are on `main`. Follow [Run the integrated app](README.md#run-the-integrated-app) to deploy and connect them.
 > If the group changes something, Member 1 updates the contracts and this file together.
 
 Project: Blockchain-Based Food Ingredient Supply Chain Traceability System (McDonald's case study, academic prototype).
@@ -16,7 +16,7 @@ Project: Blockchain-Based Food Ingredient Supply Chain Traceability System (McDo
 | 3 – Frontend/wallet | MetaMask, role-based pages, batch/dispatch/receipt forms | Roles, accounts, contract functions, errors (§2, §7) |
 | 4 – Evidence/withdrawals | `EvidenceRegistry`, `WithdrawalManager`, testing, final docs | Roles, `AccessControlled` base, batch status, recipient query (§8) |
 
-**Database:** MySQL 8.4. Use the [local MySQL setup](README.md#local-mysql-setup) and [Member 2 handoff](README.md#member-2-handoff) on the integration branch.
+**Database:** MySQL 8.4. Use the [local MySQL setup](README.md#local-mysql-setup) and [Member 2 handoff](README.md#member-2-handoff) in the shared README.
 
 ---
 
@@ -178,7 +178,7 @@ Both contracts inherit `AccessControlled` and share Member 1's `AccessRegistry`.
 
 ## 9. Decisions (based on the proposal)
 
-- [x] **Database: MySQL 8.4.** Run the scripts on Member 2's branch in README order. See `SETUP.md` §2.5.
+- [x] **Database: MySQL 8.4.** Run the starter and migrations 001–008 in README order. See `SETUP.md` §2.5.
 - [x] **Lot code format `CHK-2026-0001`.** The proposal only requires a unique batch ID.
 - [x] **Routes: supplier → DC → restaurant only**, as in the proposal. DC-to-DC transfers removed. Restaurant-to-restaurant borrowing (Evidence E4) stays a future extension.
 - [x] **Disputes: the sender acknowledges the receiver's count, or a quality officer settles on another figure; the shortfall is written off.** The sender can't overrule the receiver's count. The proposal only says the quantity is excluded "until a correction is recorded".

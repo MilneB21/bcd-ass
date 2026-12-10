@@ -1,10 +1,10 @@
-# BCD Traceability
+# Fieldlog — Group 7
 
 Blockchain assignment for tracing a chicken batch from a supplier through a distribution centre to restaurants. The team uses MySQL 8.4 for off-chain data, Member 1's Hardhat contracts for batch registration and custody events, and Member 4's evidence and withdrawal contracts.
 
 ## Team workflow
 
-Use `main` to run the combined Fieldlog demo. Use `codex/group7-integration` to coordinate team changes and bring it up to date with `main` before starting new work there.
+Use `main` to run the combined Fieldlog demo or start a new topic branch.
 
 | Member | Owns | Handoff |
 | --- | --- | --- |
@@ -13,13 +13,13 @@ Use `main` to run the combined Fieldlog demo. Use `codex/group7-integration` to 
 | 3 | `frontend/src/app/`, dashboard and MetaMask flow | Use the shared API and wallet on the same deployment. Check that saved batches and transfers still appear after refresh. |
 | 4 | Evidence and withdrawal contracts and screens, team demo and submission | Use the evidence digest and restaurant trace described below. Integrate and test evidence registration and withdrawal acknowledgements with the team. |
 
-Start new work from the latest integration branch. For example, Member 4 can run these commands from an existing checkout and open a PR with `codex/group7-integration` as its base.
+From an existing checkout, create a topic branch off `origin/main` and open its pull request against `main`.
 
 ```powershell
 git fetch origin
-git switch -c member4/evidence-withdrawals origin/codex/group7-integration
+git switch -c codex/demo-update origin/main
 # Make changes, run the checks for your part, and commit.
-git push -u origin member4/evidence-withdrawals
+git push -u origin codex/demo-update
 ```
 
 Include the setup changes and test results in each PR. Use migrations for schema changes and refresh the committed ABI snapshots when a contract interface changes. Keep MySQL passwords in your local environment and use the public Hardhat test accounts only on the local chain.
@@ -51,6 +51,16 @@ npm.cmd --prefix frontend ci
 4. From the root, run `npm.cmd --prefix frontend run dev -- --hostname 127.0.0.1` and open the URL it prints. Select **Hardhat Local** in MetaMask with RPC URL `http://127.0.0.1:8545` and chain ID `31337`. Click **Connect MetaMask** on Fieldlog's login screen.
 
 Keep the MySQL demo schema paired with its running Hardhat node. Restarting Hardhat clears the chain history and reuses numeric IDs. For a fresh deployment, apply the starter and migrations to a fresh demo schema and point `BCD_DB_NAME` to it. [Tool installation and wallet setup](SETUP.md) · [Contract interface](SHARED_INTERFACE_SPEC.md)
+
+## Assignment submission
+
+Part 2 uses two ZIPs. Put the combined Markdown report, relative image assets and selected verification evidence in `documentation_group_7.zip`. Put the runnable source in `implementation_group_7.zip`. From the source root, this command exports only the runtime source, lockfiles, SQL and setup guides at the current commit.
+
+```powershell
+git archive --format=zip --prefix=implementation_group_7/ -o ../implementation_group_7.zip HEAD README.md SETUP.md SHARED_INTERFACE_SPEC.md bcd_mysql_starter.sql backend frontend hardhat sql
+```
+
+Keep local credentials, installed dependencies, build output, student reports and screenshots out of the code ZIP. The submitted archive opens directly to an `implementation_group_7` folder. The separate documentation ZIP opens to `documentation_group_7`.
 
 ## Wallets and role workspaces
 
@@ -204,7 +214,7 @@ The integrated custody states are `InTransit`, `Received`, `Disputed` and `Resol
 ### Prompt to paste into your agent
 
 ```text
-I'm Member [1, 2, 3 or 4] in Group 7. Start from codex/group7-integration in
+I'm Member [1, 2, 3 or 4] in Group 7. Start from main in
 MilneB21/bcd-ass. Read the root and frontend READMEs, the
 shared interface spec, and the current Hardhat exports. Use the same
 Hardhat deployment for the backend and MetaMask, and MySQL 8.4 with all
@@ -222,8 +232,7 @@ Work on my member's part.
   acknowledged notice and a pending one.
 
 Use a fresh demo lot and the batch and transfer IDs from the current node.
-Put changes on a separate topic branch, open a PR against the integration
-branch, and report the tests and setup steps for the team.
+Put changes on a topic branch, open a PR against main, and report the tests and setup steps for the team.
 ```
 
 ## Store and check batch evidence

@@ -110,6 +110,10 @@ Then open the folder in VS Code (**File → Open Folder…**). The layout is:
 bcd-ass/                       (or implementation_group_7/)
 ├── SETUP.md                   ← this file
 ├── SHARED_INTERFACE_SPEC.md   shared IDs, statuses, functions
+├── backend/                   MySQL persistence and receipt verification
+├── bcd_mysql_starter.sql      Initial local database and fixtures
+├── frontend/                  Next.js app, route handlers and ABIs
+├── sql/                       MySQL migrations 001–008
 └── hardhat/                   Solidity contracts + Hardhat project
     ├── contracts/             Core contracts, EvidenceRegistry, WithdrawalManager
     ├── test/                  61 Hardhat contract tests
