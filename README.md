@@ -2,6 +2,28 @@
 
 Blockchain assignment for tracing a chicken batch from a supplier through a distribution centre to restaurants. The team uses MySQL 8.4 for off-chain data, Member 1's Hardhat contracts for batch registration and custody events, and Member 4's evidence and withdrawal contracts.
 
+## Quick Start
+
+Use Windows PowerShell with Node.js 22 LTS, MySQL 8.4 and MetaMask. Run the commands from the repository root.
+
+1. **First run.** [Install dependencies and configure MySQL](#run-the-integrated-app).
+2. **Terminal A.** Start Hardhat and leave this terminal running.
+
+   ```powershell
+   npm.cmd --prefix hardhat run node -- --hostname 127.0.0.1
+   ```
+
+3. **Terminal B.** Deploy, seed and export the contracts once per fresh Hardhat node. Then start the frontend.
+
+   ```powershell
+   npm.cmd --prefix hardhat run setup:local
+   npm.cmd --prefix frontend run dev -- --hostname 127.0.0.1
+   ```
+
+4. **Browser.** Open [Fieldlog](http://127.0.0.1:3000), or the URL printed by Next.js. In MetaMask, select **Hardhat Local** with RPC URL `http://127.0.0.1:8545` and chain ID `31337`. Import a [local test account](#wallets-and-role-workspaces) and click **Connect MetaMask**.
+
+If Hardhat is still running with the contracts deployed, start from the frontend command in step 3.
+
 ## Team workflow
 
 Use `main` to run the combined Fieldlog demo or start a new topic branch.
@@ -26,31 +48,36 @@ Include the setup changes and test results in each PR. Use migrations for schema
 
 ## Run the integrated app
 
-For a new checkout, clone `main`. For an existing checkout, switch to `main` and pull its latest commits.
+### First-time setup
+
+If you need a checkout, clone the repository and open its root in PowerShell. An extracted implementation ZIP can use the same dependency commands from its root.
 
 ```powershell
 git clone --branch main https://github.com/MilneB21/bcd-ass.git
 Set-Location bcd-ass
+```
+
+```powershell
 npm.cmd --prefix hardhat ci
 npm.cmd --prefix backend ci
 npm.cmd --prefix frontend ci
 ```
 
-1. Set up [MySQL](#local-mysql-setup) using the starter and all eight migrations (001–008).
-2. In a dedicated PowerShell window at the repository root, run `npm.cmd --prefix hardhat run node -- --hostname 127.0.0.1`. Keep it running on port `8545`. In another window, run `npm.cmd --prefix hardhat run setup:local` once on the fresh node to deploy, seed, and export the contracts.
-3. Add the settings below to `frontend/.env.local`. If deployment addresses differ from the checked-in snapshots, add the address entries from `hardhat/exports/frontend.env` to the same file. Use one set of deployment addresses for Next.js and MetaMask.
+Start MySQL and apply the [starter and migrations 001–008](#local-mysql-setup). Create `frontend/.env.local` and fill in your local credentials.
 
-   ```dotenv
-   BCD_DB_HOST=127.0.0.1
-   BCD_DB_PORT=3306
-   BCD_DB_NAME=bcd_traceability
-   BCD_DB_USER=your_mysql_user
-   BCD_DB_PASSWORD=your_mysql_password
-   ```
+```dotenv
+BCD_DB_HOST=127.0.0.1
+BCD_DB_PORT=3306
+BCD_DB_NAME=bcd_traceability
+BCD_DB_USER=your_mysql_user
+BCD_DB_PASSWORD=your_mysql_password
+```
 
-4. From the root, run `npm.cmd --prefix frontend run dev -- --hostname 127.0.0.1` and open the URL it prints. Select **Hardhat Local** in MetaMask with RPC URL `http://127.0.0.1:8545` and chain ID `31337`. Click **Connect MetaMask** on Fieldlog's login screen.
+Follow [Quick Start](#quick-start) from step 2. If the deployed addresses differ from the checked-in snapshots, add the address entries from `hardhat/exports/frontend.env` to `frontend/.env.local` before starting Next.js.
 
-Keep the MySQL demo schema paired with its running Hardhat node. Restarting Hardhat clears the chain history and reuses numeric IDs. For a fresh deployment, apply the starter and migrations to a fresh demo schema and point `BCD_DB_NAME` to it. [Tool installation and wallet setup](SETUP.md) · [Contract interface](SHARED_INTERFACE_SPEC.md)
+### After restarting Hardhat
+
+A Hardhat restart clears the chain history and can reuse numeric IDs. Use a fresh MySQL demo schema for the new chain and update `BCD_DB_NAME` before starting Next.js. See [SETUP.md](SETUP.md) for tool installation and wallet import and the [shared interface specification](SHARED_INTERFACE_SPEC.md) for contract details.
 
 ## Assignment submission
 
